@@ -233,10 +233,29 @@ class Qobuz:
                               '(ejecuta «rip search qobuz album prueba» una vez para que streamrip traiga el app_id)')
         self.app_id = str(q['app_id'])
         if q.get('use_auth_token'):
-            self.token = q['password_or_token']
+            self.token = self._canjear(str(q.get('email_or_userid') or ''), q['password_or_token'])
         else:
             d = self._get('user/login', token=False, email=q.get('email_or_userid'), password=q['password_or_token'])
             self.token = d['user_auth_token']
+
+    _sesiones = {}                 # (app_id, token de la web) → (token de sesión, hora): el canje dura 30 min
+
+    def _canjear(self, user_id, token_web):
+        """Como streamrip: el token de la sesión web (play.qobuz.com → localuser) se canjea en user/login por el
+        token de sesión de la API; mandarlo tal cual a catalog/search da 401 (Niko, 28-11-2026). Si el canje no
+        responde, se usa el de la web."""
+        clave = (self.app_id, token_web)
+        guardado = Qobuz._sesiones.get(clave)
+        if guardado and time.time() - guardado[1] < 1800:
+            return guardado[0]
+        try:
+            d = self._get('user/login', token=False, user_id=user_id, user_auth_token=token_web)
+            sesion = d.get('user_auth_token') or token_web
+        except Exception as e:  # noqa: BLE001 - sin canje se prueba con el token de la web
+            log.warning('Qobuz: el canje del token en user/login falló (%s); se usa el de la web', e)
+            sesion = token_web
+        Qobuz._sesiones = {clave: (sesion, time.time())}
+        return sesion
 
     def _get(self, ep, token=True, **params):
         params['app_id'] = self.app_id
@@ -247,6 +266,12 @@ class Qobuz:
             return _http(self.BASE + ep + '?' + urllib.parse.urlencode(params), cab)
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
+                try:
+                    cuerpo = e.read().decode(errors='replace')[:200]
+                except Exception:  # noqa: BLE001
+                    cuerpo = ''
+                log.warning('Qobuz %s → HTTP %s %s', ep, e.code, cuerpo)
+                Qobuz._sesiones = {}
                 # Qobuz ya no acepta correo y contraseña (abril de 2026): solo el token de la sesión web, que vence
                 raise FalloTienda('Qobuz rechazó la sesión: el token venció. En play.qobuz.com → F12 → Almacenamiento '
                                   'local → localuser, copia «id» y «token» a la sección [qobuz] de '
