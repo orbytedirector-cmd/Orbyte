@@ -229,7 +229,8 @@ class Qobuz:
         cfg = config_rip()
         q = cfg.get('qobuz') or {}
         if not q.get('app_id') or not q.get('password_or_token'):
-            raise FalloTienda('Qobuz: falta la sesión en la configuración de streamrip')
+            raise FalloTienda('Qobuz: falta el app_id o el token en ~/.config/streamrip/config.toml '
+                              '(ejecuta «rip search qobuz album prueba» una vez para que streamrip traiga el app_id)')
         self.app_id = str(q['app_id'])
         if q.get('use_auth_token'):
             self.token = q['password_or_token']
@@ -246,7 +247,10 @@ class Qobuz:
             return _http(self.BASE + ep + '?' + urllib.parse.urlencode(params), cab)
         except urllib.error.HTTPError as e:
             if e.code in (401, 403):
-                raise FalloTienda('Qobuz rechazó la sesión: renuévala en streamrip (rip config --qobuz)') from e
+                # Qobuz ya no acepta correo y contraseña (abril de 2026): solo el token de la sesión web, que vence
+                raise FalloTienda('Qobuz rechazó la sesión: el token venció. En play.qobuz.com → F12 → Almacenamiento '
+                                  'local → localuser, copia «id» y «token» a la sección [qobuz] de '
+                                  '~/.config/streamrip/config.toml (use_auth_token = true)') from e
             raise
 
     @staticmethod
