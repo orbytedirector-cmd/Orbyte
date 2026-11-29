@@ -38,6 +38,7 @@ from . import ajustar as ajustar_mod
 from . import titulos as titulos_mod
 from concurrent.futures import ThreadPoolExecutor
 from . import recursos
+from . import huecos as huecos_mod
 from . import compat24
 from . import caratulas as caratulas_mod
 from . import artistas as artistas_mod
@@ -3411,6 +3412,74 @@ def api_paises_uno(artist_id):
     if not fila:
         return jsonify(ok=False, error='Artista no encontrado'), 404
     return jsonify(ok=True, fila=fila)
+
+
+# ─────────────────────────── «Te falta» (huecos de la biblioteca, 29-11-2026) ───────────────────────────
+
+generacion_huecos = huecos_mod.Generacion(os.path.join(DATOS, 'huecos.json'), os.path.join(DATOS, 'huecos_revision.json'),
+                                          os.path.join(DATOS, 'huecos_marcas.json'))
+
+
+@app.route('/te-falta')
+def huecos_pagina():
+    return render_template('huecos.html', pagina='huecos')
+
+
+@app.route('/api/huecos')
+def api_huecos():
+    db = almacen.ajustes()['db_orbyte']
+    d = generacion_huecos.estado()
+    d['generos_disponibles'] = [] if d['corriendo'] else [{'nombre': g, 'artistas': n}
+                                                           for g, n in huecos_mod.generos_disponibles(db)]
+    d.update(huecos_mod.lista(db, generacion_huecos, os.path.join(DATOS, 'huecos_revision.json'),
+                              os.path.join(DATOS, 'huecos_marcas.json')))
+    return jsonify(d)
+
+
+@app.route('/api/huecos/generar', methods=['POST'])
+def api_huecos_generar():
+    datos = request.get_json(silent=True) or {}
+    generos = [str(g) for g in datos.get('generos') or [] if str(g).strip()][:20]
+    if not generos:
+        return jsonify(ok=False, error='Elige al menos un género'), 400
+    if not os.environ.get('LASTFM_API_KEY', '').strip():
+        return jsonify(ok=False, error='Falta LASTFM_API_KEY en el .env del servidor'), 400
+    ok = generacion_huecos.iniciar(almacen.ajustes()['db_orbyte'], vigilante.cliente_mb, generos,
+                                   continuar=bool(datos.get('continuar')))
+    return jsonify(ok=ok, error=None if ok else 'Ya hay una búsqueda en curso')
+
+
+@app.route('/api/huecos/detener', methods=['POST'])
+def api_huecos_detener():
+    generacion_huecos.parar()
+    return jsonify(ok=True)
+
+
+@app.route('/api/huecos/exportar')
+def api_huecos_exportar():
+    d = generacion_huecos.exportar()
+    nombre = 'te-falta-' + '-'.join(analisis._norm(g).replace(' ', '_') for g in d.get('generos') or [])[:60] + '.json'
+    return app.response_class(json.dumps(d, ensure_ascii=False, indent=1), mimetype='application/json',
+                              headers={'Content-Disposition': f'attachment; filename="{nombre}"'})
+
+
+@app.route('/api/huecos/importar', methods=['POST'])
+def api_huecos_importar():
+    try:
+        n, extras = huecos_mod.importar(os.path.join(DATOS, 'huecos_revision.json'), request.get_json(silent=True))
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+    return jsonify(ok=True, items=n, extras=extras)
+
+
+@app.route('/api/huecos/marcar', methods=['POST'])
+def api_huecos_marcar():
+    datos = request.get_json(silent=True) or {}
+    fid = str(datos.get('id') or '')
+    if not fid.startswith(('al|', 'ar|')):
+        return jsonify(ok=False, error='Fila desconocida'), 400
+    huecos_mod.marcar(os.path.join(DATOS, 'huecos_marcas.json'), fid, datos.get('estado'))
+    return jsonify(ok=True)
 
 
 # ─────────────────────────── álbumes fantasma ───────────────────────────

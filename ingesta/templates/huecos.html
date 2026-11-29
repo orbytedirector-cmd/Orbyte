@@ -1,0 +1,199 @@
+{% extends 'base.html' %}
+{% block titulo %}Te falta{% endblock %}
+{% block contenido %}
+<div class="barra"><div>
+  <h1 class="titulo">Te falta</h1>
+  <div class="sub">Álbumes esenciales de tus artistas y artistas relevantes que no tienes, por género. Se buscan en Last.fm (lo más escuchado y los artistas parecidos a los tuyos) y el tipo de cada disco se confirma en MusicBrainz; lo que ya tienes en cualquier edición no aparece. Después se exporta para la revisión de Claude y la revisión se importa aquí. Solo lee la biblioteca.</div>
+</div></div>
+
+<section class="panel" id="h-generar"><div class="tenue">Cargando…</div></section>
+
+<section class="panel" id="h-revision" hidden></section>
+
+<div class="filtros" id="h-avance" hidden></div>
+
+<div class="filtros" id="h-pestanas" hidden></div>
+<label class="tenue t-nota h-ver" id="h-ver-wrap" hidden><input type="checkbox" id="h-ver"> Mostrar también lo conseguido y lo descartado</label>
+<div class="tabla-wrap" id="h-tabla-wrap" hidden><table>
+  <tbody id="h-filas"></tbody>
+</table></div>
+<input type="file" id="h-archivo" accept="application/json,.json" hidden>
+
+<style>
+  .h-generos { display: flex; flex-wrap: wrap; gap: .35rem; margin: .6rem 0 .4rem; max-height: 9.5rem; overflow: auto; }
+  .h-generos .filtro { font-size: .82rem; padding: .25rem .65rem; }
+  .h-sel { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-top: .4rem; }
+  .h-ver { display: block; margin: -.4rem 0 .7rem; }
+  .h-fila td { vertical-align: top; }
+  .h-fila .t { font-weight: 600; }
+  .h-fila .s { color: var(--texto-2); font-size: .82rem; margin-top: .15rem; }
+  .h-fila .nota { color: var(--oro-claro); font-size: .86rem; margin-top: .25rem; }
+  .h-fila.apagada { opacity: .5; }
+  .h-acc { white-space: nowrap; text-align: right; }
+  .h-acc .btn { margin-left: .25rem; }
+  .p1 { border-color: var(--oro); color: var(--oro-claro); }
+  @media (max-width: 720px) { .h-acc { white-space: normal; } }
+</style>
+{% endblock %}
+{% block js %}
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const FASE = {albumes: 'Revisando la discografía de tus artistas', similares: 'Buscando artistas parecidos a los tuyos',
+                artistas: 'Confirmando los artistas nuevos'};
+  const TIPO = {estudio: 'Estudio', en_vivo: 'En vivo', ep: 'EP', sin_confirmar: 'Sin confirmar'};
+  const PRIO = {1: 'Esencial', 2: 'Recomendado', 3: 'Si te sobra espacio'};
+  const ESTADO = {conseguido: ['Conseguido', 'ok'], tengo: ['Ya lo tengo', 'ok'], descartado: ['Descartado', 'muy-tenue']};
+  let d = null, elegidos = new Set(), filtroGen = '', pestana = null, verTodo = false, sondeo = null;
+
+  function cargar() {
+    return fetch('/api/huecos').then(r => r.json()).then(x => {
+      d = x;
+      if (!elegidos.size && d.generos && d.generos.length) d.generos.forEach(g => elegidos.add(g));
+      pintar();
+      clearTimeout(sondeo);
+      if (d.corriendo) sondeo = setTimeout(cargar, 3000);
+    });
+  }
+
+  // ------------------------------------------------------------ generar
+  function pintarGenerar() {
+    const el = $('h-generar');
+    if (d.corriendo) {
+      const pct = d.total ? Math.round(100 * d.hechos / d.total) : 0;
+      el.innerHTML = `<div class="p-fila"><div class="p-txt"><b>${FASE[d.fase] || 'Preparando…'}</b>
+        <span class="tenue">${d.total ? d.hechos + ' de ' + d.total : ''}${d.actual ? ' · ' + esc(d.actual) : ''}</span>
+        <div class="d-barra" style="margin-top:.5rem"><div style="width:${pct}%"></div></div>
+        <div class="muy-tenue t-nota" style="margin-top:.35rem">${esc((d.generos || []).join(', '))} · ${d.n_albumes} álbumes, ${d.n_joyitas} joyitas y ${d.n_artistas} artistas hasta ahora. Puedes dejarlo corriendo y volver.</div></div>
+        <button class="btn" id="h-detener">Detener</button></div>`;
+      $('h-detener').onclick = () => post('/api/huecos/detener').then(cargar);
+      return;
+    }
+    const lista = (d.generos_disponibles || []).filter(g => !filtroGen || g.nombre.toLowerCase().includes(filtroGen));
+    const est = {listo: 'Última búsqueda terminada', detenido: 'Búsqueda detenida', interrumpido: 'Búsqueda interrumpida (se reinició el servicio)', error: 'La búsqueda falló'}[d.estado];
+    const cuando = d.fin ? new Date(d.fin * 1000).toLocaleString('es-CL') : '';
+    const seguir = (d.estado === 'detenido' || d.estado === 'interrumpido') ? '<button class="btn" id="h-continuar">Continuar</button>' : '';
+    el.innerHTML = `<div class="p-fila"><div class="p-txt"><b>Géneros a revisar</b>
+        <div class="tenue t-nota">Un artista entra si es su género principal en tu biblioteca o si al menos un tercio de sus pistas lo son. Elige varios para juntar variantes (Rock, Hard Rock, Classic Rock…). Tarda unos minutos por cada cien artistas.</div></div>
+        <div class="acciones" style="margin:0">${seguir}<button class="btn oro" id="h-iniciar" ${elegidos.size ? '' : 'disabled'}>Generar</button></div></div>
+      <div class="h-sel">${[...elegidos].map(g => `<button class="filtro activo" data-quitar="${esc(g)}">${esc(g)} ✕</button>`).join('') || '<span class="muy-tenue t-nota">Ningún género elegido</span>'}</div>
+      <div class="campo" style="max-width:360px;margin-top:.6rem"><input type="search" class="campo-buscar" id="h-buscar-gen" placeholder="Filtrar géneros…" value="${esc(filtroGen)}" aria-label="Filtrar géneros"></div>
+      <div class="h-generos">${lista.slice(0, 80).map(g => `<button class="filtro ${elegidos.has(g.nombre) ? 'activo' : ''}" data-gen="${esc(g.nombre)}">${esc(g.nombre)} <b>${g.artistas}</b></button>`).join('')}</div>
+      ${est ? `<div class="tenue t-nota"><b>${est}</b>${d.generos && d.generos.length ? ' · ' + esc(d.generos.join(', ')) : ''}${cuando ? ' · ' + cuando : ''}${d.error ? ` <span class="mal">${esc(d.error)}</span>` : ''}</div>` : ''}`;
+    const iniciar = continuar => post('/api/huecos/generar', {generos: [...elegidos], continuar}).then(r => {
+      if (!r.ok) toast('No se pudo empezar', r.error || '');
+      cargar();
+    });
+    $('h-iniciar').onclick = () => iniciar(false);
+    if ($('h-continuar')) $('h-continuar').onclick = () => iniciar(true);
+    const caja = $('h-buscar-gen');
+    caja.oninput = () => { filtroGen = caja.value.trim().toLowerCase(); pintarGenerar(); const c = $('h-buscar-gen'); c.focus(); c.setSelectionRange(c.value.length, c.value.length); };
+    el.querySelectorAll('[data-gen]').forEach(b => b.onclick = () => {
+      const g = b.dataset.gen;
+      elegidos.has(g) ? elegidos.delete(g) : elegidos.add(g);
+      pintarGenerar();
+    });
+    el.querySelectorAll('[data-quitar]').forEach(b => b.onclick = () => { elegidos.delete(b.dataset.quitar); pintarGenerar(); });
+  }
+
+  // ------------------------------------------------------------ revisión
+  function pintarRevision() {
+    const el = $('h-revision');
+    const hay = d.n_albumes || d.n_joyitas || d.n_artistas;
+    el.hidden = !hay && !d.revision;
+    if (el.hidden) return;
+    const r = d.revision;
+    el.innerHTML = `<div class="p-fila"><div class="p-txt"><b>Revisión de Claude</b>
+        <div class="tenue t-nota">${r ? `Importada el ${new Date(r.importado * 1000).toLocaleString('es-CL')}${r.generos ? ' · ' + esc(r.generos.join(', ')) : ''}.` : 'Exporta el listado, mándaselo a Claude y vuelve a importar el archivo que te devuelva.'}</div>
+        ${r && r.resumen ? `<div class="t-nota" style="margin-top:.35rem">${esc(r.resumen)}</div>` : ''}</div>
+      <div class="acciones" style="margin:0">${hay ? '<a class="btn" href="/api/huecos/exportar">Exportar para revisión</a>' : ''}<button class="btn oro" id="h-importar">Importar revisión</button></div></div>`;
+    $('h-importar').onclick = () => $('h-archivo').click();
+  }
+  $('h-archivo').onchange = function () {
+    const f = this.files[0];
+    if (!f) return;
+    f.text().then(t => {
+      let datos;
+      try { datos = JSON.parse(t); } catch (e) { toast('No se pudo leer', 'El archivo no es JSON'); return; }
+      post('/api/huecos/importar', datos).then(r => {
+        if (!r.ok) { toast('No se importó', r.error || ''); return; }
+        toast('Revisión importada', `${r.items} decisiones y ${r.extras} agregados de Claude`);
+        pestana = 'revisadas';
+        cargar();
+      });
+    });
+    this.value = '';
+  };
+
+  // ------------------------------------------------------------ avance por género
+  function pintarAvance() {
+    const el = $('h-avance');
+    const av = d.avance || [];
+    el.hidden = !av.length;
+    el.innerHTML = av.map(a => `<span class="filtro" style="cursor:default">${esc(a.genero)}: <b>${a.conseguidos} de ${a.total}</b></span>`).join('');
+  }
+
+  // ------------------------------------------------------------ listas
+  function grupos() {
+    const sr = d.sin_revisar || [];
+    const g = [];
+    if (d.revision) g.push(['revisadas', 'Lista revisada', d.revisadas || []]);
+    g.push(['album', 'Álbumes sin revisar', sr.filter(f => f.grupo === 'album')]);
+    g.push(['joyita', 'Candidatos a joyita', sr.filter(f => f.grupo === 'joyita')]);
+    g.push(['artista', 'Artistas sin revisar', sr.filter(f => f.grupo === 'artista')]);
+    return g.filter(x => x[2].length);
+  }
+  function pintarLista() {
+    const gs = grupos();
+    $('h-pestanas').hidden = $('h-tabla-wrap').hidden = $('h-ver-wrap').hidden = !gs.length;
+    if (!gs.length) return;
+    if (!pestana || !gs.some(g => g[0] === pestana)) pestana = gs[0][0];
+    const vivas = fs => fs.filter(f => f.estado === 'pendiente').length;
+    $('h-pestanas').innerHTML = gs.map(([k, n, fs]) => `<button class="filtro ${k === pestana ? 'activo' : ''}" data-p="${k}">${n} <b>${vivas(fs)}</b></button>`).join('');
+    $('h-pestanas').querySelectorAll('[data-p]').forEach(b => b.onclick = () => { pestana = b.dataset.p; pintarLista(); });
+    const fs = gs.find(g => g[0] === pestana)[2].filter(f => verTodo || f.estado === 'pendiente');
+    $('h-filas').innerHTML = fs.map(fila).join('') || '<tr><td class="muy-tenue">Nada pendiente aquí.</td></tr>';
+    $('h-filas').querySelectorAll('[data-marcar]').forEach(b => b.onclick = () =>
+      post('/api/huecos/marcar', {id: b.dataset.id, estado: b.dataset.marcar}).then(cargar));
+  }
+  function fila(f) {
+    const est = ESTADO[f.estado];
+    const chipEst = est ? `<span class="chip chico ${est[1]}">${est[0]}</span>` : '';
+    const prio = f.prioridad ? `<span class="chip chico ${f.prioridad === 1 ? 'p1' : ''}">${PRIO[f.prioridad] || ''}</span>` : '';
+    const nota = f.nota ? `<div class="nota">${f.de_claude ? 'Agregado por Claude · ' : ''}${esc(f.nota)}</div>` : '';
+    let cuerpo, q, modo;
+    if (f.tipo_fila === 'album') {
+      cuerpo = `<div class="t">${esc(f.artista)} — ${esc(f.titulo)}${f.anio ? ` <span class="tenue">(${esc(f.anio)})</span>` : ''}</div>
+        <div class="s"><span class="chip chico">${TIPO[f.tipo] || esc(f.tipo || '')}</span> ${prio} ${chipEst}
+        ${f.motivo ? ' · ' + esc(f.motivo) : ''}${f.tus_albumes ? ` · tienes ${f.tus_albumes} álbum${f.tus_albumes === 1 ? '' : 'es'}` : ''}</div>`;
+      q = f.artista + ' ' + f.titulo; modo = 'album';
+    } else {
+      const discos = (f.discos || []).map(x => esc(x.titulo)).join(' · ');
+      cuerpo = `<div class="t">${esc(f.nombre || f.artista)}</div>
+        <div class="s">${(f.generos || (f.genero ? [f.genero] : [])).map(g => `<span class="chip chico">${esc(g)}</span>`).join(' ')} ${prio} ${chipEst}
+        ${f.oyentes ? ' · ' + Number(f.oyentes).toLocaleString('es-CL') + ' oyentes en Last.fm' : ''}</div>
+        ${f.porque && f.porque.length ? `<div class="s">Porque tienes ${esc(f.porque.join(', '))}</div>` : ''}
+        ${discos ? `<div class="s">Para empezar: ${discos}</div>` : ''}
+        ${f.pistas_sueltas ? `<div class="s">Ya tienes ${f.pistas_sueltas} pista${f.pistas_sueltas === 1 ? '' : 's'} suya${f.pistas_sueltas === 1 ? '' : 's'} en recopilatorios o colaboraciones</div>` : ''}`;
+      q = f.nombre || f.artista; modo = 'artista';
+    }
+    const id = esc(f.id);
+    const acciones = f.estado === 'pendiente'
+      ? `<a class="btn chico oro" href="/buscar?${new URLSearchParams({q, modo})}">Buscar en Tidal</a>
+         <button class="btn chico" data-id="${id}" data-marcar="tengo">Ya lo tengo</button>
+         <button class="btn chico" data-id="${id}" data-marcar="descartado">Descartar</button>`
+      : (f.estado === 'tengo' || f.estado === 'descartado' ? `<button class="btn chico" data-id="${id}" data-marcar="">Deshacer</button>` : '');
+    return `<tr class="h-fila ${f.estado === 'pendiente' ? '' : 'apagada'}"><td>${cuerpo}${nota}</td><td class="h-acc">${acciones}</td></tr>`;
+  }
+
+  function pintar() {
+    pintarGenerar();
+    pintarRevision();
+    pintarAvance();
+    pintarLista();
+  }
+  $('h-ver').onchange = function () { verTodo = this.checked; pintarLista(); };
+  cargar();
+})();
+</script>
+{% endblock %}
