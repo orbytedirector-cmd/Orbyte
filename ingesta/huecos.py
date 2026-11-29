@@ -46,12 +46,16 @@ MAX_POR_ARTISTA = 4            # candidatos de estudio por artista
 FUENTES_SIMILARES = 120        # tus artistas de más peso que se usan para buscar similares
 MAX_ARTISTAS = 60              # artistas nuevos que se proponen
 OYENTES_MIN = 20000            # Last.fm: menos oyentes que esto no se propone
+ESCUCHAS_MIN = 15000           # un álbum con menos escuchas en Last.fm suele ser de otro artista con el mismo nombre
+                               # (primera revisión, 29-11-2026: Samson, Vixen, Stoney, vertigo…)
 
 _RECOPILATORIO = re.compile(
     r"\b(best of|the best|greatest hits|grandes [eé]xitos|lo mejor|hits|gold|collection|colecci[oó]n|anthology|"
     r"antolog[ií]a|essential|essentials|the very best|singles|definitive|platinum|20th century masters|icon|"
     r"playlist|box set|boxset|the complete|complete studio|studio albums|discography|retrospective|"
-    r"the platinum|millennium collection|introducing|the story of|en concierto|ultimate|portrait)\b", re.I)
+    r"the platinum|millennium collection|introducing|the story of|en concierto|ultimate|portrait|"
+    r"soundtrack|motion picture|from the netflix|[eé]xitos|classics|flashback|lo esencial|ten years of|songs of|"
+    r"track by track|digital 45|showcasing)\b|\(disc \d+\)|\b(?:19|20)\d{2}\s*[-–]\s*(?:19|20)\d{2}\b", re.I)
 _EN_VIVO = re.compile(r"\b(live|en vivo|en directo|unplugged|in concert|concert|alive|bootleg|"
                       r"at the|budokan|royal albert hall|madison square|wembley)\b", re.I)
 _EP = re.compile(r"\b(ep|e\.p\.|single|maxi)\b", re.I)
@@ -187,6 +191,7 @@ def _tipo_mb(cliente, artista, titulo):
     except Exception:  # noqa: BLE001
         return None, None
     objetivo = _norm_album(titulo)
+    vistos = []
     for g in d.get('release-groups') or []:
         if (g.get('score') or 0) < 80 or not _parecidos(_norm_album(g.get('title')), objetivo):
             continue
@@ -194,15 +199,22 @@ def _tipo_mb(cliente, artista, titulo):
         sec = {s.lower() for s in g.get('secondary-types') or []}
         anio = (g.get('first-release-date') or '')[:4] or None
         if 'live' in sec:
-            return 'en_vivo', anio
-        if sec & {'compilation', 'soundtrack', 'remix', 'dj-mix', 'mixtape/street', 'demo', 'interview',
-                  'spokenword', 'audiobook'}:
-            return 'recopilatorio', anio
-        if prim == 'album':
-            return 'estudio', anio
-        if prim in ('ep', 'single'):
-            return 'ep', anio
-        return 'otro', anio
+            tipo = 'en_vivo'
+        elif sec & {'compilation', 'soundtrack', 'remix', 'dj-mix', 'mixtape/street', 'demo', 'interview',
+                    'spokenword', 'audiobook'}:
+            tipo = 'recopilatorio'
+        elif prim == 'album':
+            tipo = 'estudio'
+        elif prim in ('ep', 'single'):
+            tipo = 'ep'
+        else:
+            tipo = 'otro'
+        vistos.append((tipo, anio))
+    # un álbum y su sencillo homónimo comparten título (Joyride, Fisherman's Blues…): manda el álbum
+    for preferido in ('estudio', 'en_vivo', 'recopilatorio', 'ep', 'otro'):
+        for tipo, anio in vistos:
+            if tipo == preferido:
+                return tipo, anio
     return None, None
 
 
@@ -278,6 +290,7 @@ class Generacion:
             nombres = {_norm(a['nombre']) for a in artistas.values()}
             mios = [a for a in artistas.values()
                     if a['albumes'] and _norm(a['nombre']) not in ('various artists', 'varios artistas', 'va')
+                    and ';' not in a['nombre']                    # «Journey;Steve Perry»: varios intérpretes
                     and _en_generos(a, elegidos)]
             mios.sort(key=_peso, reverse=True)
             self._albumes(cliente, mios, marcas)
@@ -314,7 +327,7 @@ class Generacion:
             for rango, x in enumerate(tops, 1):
                 titulo = x['name'].strip()
                 n = _norm_album(titulo)
-                if not n or n in vistos or tienes(n, a['albumes']):
+                if not n or any(_parecidos(n, v) for v in vistos) or tienes(n, a['albumes']):
                     vistos.add(n)
                     continue
                 vistos.add(n)
@@ -324,7 +337,7 @@ class Generacion:
                 if (marcas.get(fid) or {}).get('estado') == 'descartado':
                     continue
                 por_titulo = 'en_vivo' if _EN_VIVO.search(titulo) else ('ep' if _EP.search(titulo) else None)
-                if rel < REL_ESTUDIO or (por_titulo and rel < REL_JOYITA):
+                if rel < REL_ESTUDIO or escuchas < ESCUCHAS_MIN or (por_titulo and rel < REL_JOYITA):
                     continue
                 if not por_titulo and estudio >= MAX_POR_ARTISTA:
                     continue
