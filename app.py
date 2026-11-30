@@ -2890,6 +2890,45 @@ def _interpretes_album(conn, tracks, album_artist_name, album_artist_id):
     return out
 
 
+def _pistas_album_api(conn, album_id):
+    """Pistas de un álbum en el formato de /api/v1/albums/<id>/tracks."""
+    alb = conn.execute('SELECT al.name, al.cover_path, al.artist_id, ar.name AS artist_name FROM albums al '
+                       'LEFT JOIN artists ar ON ar.id = al.artist_id WHERE al.id=?', (album_id,)).fetchone()
+    album_cover     = clean_db_path(alb['cover_path']) if alb else None
+    album_artist_id = alb['artist_id'] if alb else None
+    album_name      = alb['name'] if alb else None
+    tracks = conn.execute(
+        'SELECT * FROM tracks WHERE album_id=? ORDER BY CAST(disc_number AS INTEGER), CAST(track_number AS INTEGER)',
+        (album_id,)
+    ).fetchall()
+    interpretes = _interpretes_album(conn, tracks, alb['artist_name'] if alb else None, album_artist_id)
+    result = []
+    for t in tracks:
+        d = dict(t)
+        fmt, led = _fmt_format(d)
+        result.append({
+            'id': d['id'],
+            'title': d.get('title'),
+            'track_number': d.get('track_number'),
+            'disc_number': d.get('disc_number'),
+            'duration': d.get('duration'),
+            'duration_fmt': _fmt_seconds(d.get('duration')),
+            'format_display': fmt,
+            'format_color': led,
+            'artist_id': interpretes[d['id']][1],
+            'artist_name': interpretes[d['id']][0],
+            'album_name': album_name,
+            'cover_url': cover_url_filter(album_cover),
+            'stream_url': f'/api/v1/stream/{d["id"]}',
+            'is_dsd': d.get('is_dsd'),
+            'dsd_rate': d.get('dsd_rate'),
+            'sample_rate_real': d.get('sample_rate_real'),
+            'bit_depth': d.get('bit_depth'),
+            'container_ext': _container_ext(d),
+        })
+    return result
+
+
 @app.route('/api/v1/albums/<int:album_id>/tracks')
 @api_login_required
 def api_v1_album_tracks(album_id):
@@ -2897,41 +2936,41 @@ def api_v1_album_tracks(album_id):
     token en vez de cookie de sesión."""
     conn = get_db_connection()
     try:
-        alb = conn.execute('SELECT al.name, al.cover_path, al.artist_id, ar.name AS artist_name FROM albums al '
-                           'LEFT JOIN artists ar ON ar.id = al.artist_id WHERE al.id=?', (album_id,)).fetchone()
-        album_cover     = clean_db_path(alb['cover_path']) if alb else None
-        album_artist_id = alb['artist_id'] if alb else None
-        album_name      = alb['name'] if alb else None
-        tracks = conn.execute(
-            'SELECT * FROM tracks WHERE album_id=? ORDER BY CAST(disc_number AS INTEGER), CAST(track_number AS INTEGER)',
-            (album_id,)
-        ).fetchall()
-        interpretes = _interpretes_album(conn, tracks, alb['artist_name'] if alb else None, album_artist_id)
-        result = []
-        for t in tracks:
-            d = dict(t)
-            fmt, led = _fmt_format(d)
-            result.append({
-                'id': d['id'],
-                'title': d.get('title'),
-                'track_number': d.get('track_number'),
-                'disc_number': d.get('disc_number'),
-                'duration': d.get('duration'),
-                'duration_fmt': _fmt_seconds(d.get('duration')),
-                'format_display': fmt,
-                'format_color': led,
-                'artist_id': interpretes[d['id']][1],
-                'artist_name': interpretes[d['id']][0],
-                'album_name': album_name,
-                'cover_url': cover_url_filter(album_cover),
-                'stream_url': f'/api/v1/stream/{d["id"]}',
-                'is_dsd': d.get('is_dsd'),
-                'dsd_rate': d.get('dsd_rate'),
-                'sample_rate_real': d.get('sample_rate_real'),
-                'bit_depth': d.get('bit_depth'),
-                'container_ext': _container_ext(d),
-            })
-        return jsonify({'tracks': result})
+        return jsonify({'tracks': _pistas_album_api(conn, album_id)})
+    finally:
+        conn.close()
+
+
+# Selección múltiple (30-11-2026): varios álbumes de una vez, en el orden en que
+# Niko los marcó (cada álbum con sus pistas en orden de disco y pista).
+_LOTE_MAX = 1000
+
+
+def _ids_lote(valor, maximo=_LOTE_MAX):
+    """Lista de ids enteros sin repetir, en el orden recibido."""
+    vistos, out = set(), []
+    for v in (valor if isinstance(valor, list) else []):
+        try:
+            i = int(v)
+        except (TypeError, ValueError):
+            continue
+        if i > 0 and i not in vistos:
+            vistos.add(i)
+            out.append(i)
+    return out[:maximo]
+
+
+@app.route('/api/v1/albums/tracks', methods=['POST'])
+@api_login_required
+def api_v1_albums_tracks_lote():
+    """{album_ids: [...]} → {tracks: [...]} (mismo formato que una sola)."""
+    ids = _ids_lote((request.get_json(silent=True) or {}).get('album_ids'), 200)
+    conn = get_db_connection()
+    try:
+        tracks = []
+        for aid in ids:
+            tracks += _pistas_album_api(conn, aid)
+        return jsonify({'tracks': tracks[:_LOTE_MAX]})
     finally:
         conn.close()
 
@@ -3496,7 +3535,13 @@ def api_v1_playlist_mark_played(playlist_id):
 @app.route('/api/v1/playlists/<int:playlist_id>/tracks', methods=['POST'])
 @api_login_required
 def api_v1_playlist_add_track(playlist_id):
-    """Idempotente: si ya está, no falla ni duplica (UNIQUE + INSERT OR IGNORE)."""
+    """No duplica (UNIQUE + INSERT OR IGNORE). Repetida = la MISMA pista (mismo
+    track_id: misma edición, mismo álbum, mismo archivo); otra versión de la
+    canción sí se puede agregar. Si ya estaba responde 200 con added=false,
+    ya_estaba=true y el mensaje para mostrar (30-11-2026, pedido de Niko: las
+    apps avisan «Pista ya se encuentra en la playlist» en vez de «agregada»);
+    200 y no 409 para que agregar un álbum o guardar la cola no cuente las
+    repetidas como fallas."""
     data = request.get_json(silent=True) or {}
     track_id = data.get('track_id')
     if not track_id:
@@ -3511,6 +3556,12 @@ def api_v1_playlist_add_track(playlist_id):
             return jsonify({'error': 'solo_lectura'}), 403
         if not conn.execute('SELECT id FROM tracks WHERE id=?', (track_id,)).fetchone():
             return jsonify({'error': 'track_not_found'}), 404
+        # Se mira antes (no solo el UNIQUE): una base vieja sin la restricción
+        # también avisa en vez de duplicar.
+        if conn.execute('SELECT 1 FROM playlist_tracks WHERE playlist_id=? AND track_id=?',
+                        (playlist_id, track_id)).fetchone():
+            return jsonify({'added': False, 'ya_estaba': True, 'track_id': track_id,
+                            'mensaje': 'Pista ya se encuentra en la playlist'})
         next_pos = conn.execute(
             'SELECT COALESCE(MAX(position), -1) + 1 as p FROM playlist_tracks WHERE playlist_id=?',
             (playlist_id,)
@@ -3519,13 +3570,86 @@ def api_v1_playlist_add_track(playlist_id):
             'INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, added_by) VALUES (?, ?, ?, ?)',
             (playlist_id, track_id, next_pos, yo)
         )
-        conn.execute("UPDATE playlists SET updated_at=datetime('now') WHERE id=?", (playlist_id,))
         if cur.rowcount:
             _playlist_avisar_cambio(conn, pl, yo)
+            conn.execute("UPDATE playlists SET updated_at=datetime('now') WHERE id=?", (playlist_id,))
         conn.commit()
-        return jsonify({'added': True, 'track_id': track_id})
+        if not cur.rowcount:
+            return jsonify({'added': False, 'ya_estaba': True, 'track_id': track_id,
+                            'mensaje': 'Pista ya se encuentra en la playlist'})
+        return jsonify({'added': True, 'ya_estaba': False, 'track_id': track_id})
     finally:
         conn.close()
+
+@app.route('/api/v1/playlists/<int:playlist_id>/tracks/lote', methods=['POST'])
+@api_login_required
+def api_v1_playlist_add_tracks_lote(playlist_id):
+    """Selección múltiple (30-11-2026): {track_ids: [...]} en el orden en que se
+    marcaron. Las que ya estaban (misma pista exacta) no se agregan →
+    {agregadas, ya_estaban, no_encontradas, total, mensaje?}."""
+    ids = _ids_lote((request.get_json(silent=True) or {}).get('track_ids'))
+    if not ids:
+        return jsonify({'error': 'missing_track_ids'}), 400
+    conn = get_db_connection()
+    try:
+        yo = g.api_user['id']
+        pl, rol = _playlist_acceso(conn, playlist_id, yo)
+        if not pl:
+            return jsonify({'error': 'not_found'}), 404
+        if rol == 'ver':
+            return jsonify({'error': 'solo_lectura'}), 403
+        marcas = ','.join('?' * len(ids))
+        existen = {r[0] for r in conn.execute(f'SELECT id FROM tracks WHERE id IN ({marcas})', ids)}
+        ya = {r[0] for r in conn.execute(
+            f'SELECT track_id FROM playlist_tracks WHERE playlist_id=? AND track_id IN ({marcas})', [playlist_id] + ids)}
+        pos = conn.execute('SELECT COALESCE(MAX(position), -1) + 1 FROM playlist_tracks WHERE playlist_id=?',
+                           (playlist_id,)).fetchone()[0]
+        agregadas = 0
+        for tid in ids:
+            if tid not in existen or tid in ya:
+                continue
+            cur = conn.execute('INSERT OR IGNORE INTO playlist_tracks (playlist_id, track_id, position, added_by) '
+                               'VALUES (?, ?, ?, ?)', (playlist_id, tid, pos, yo))
+            if cur.rowcount:
+                pos += 1
+                agregadas += 1
+        if agregadas:
+            conn.execute("UPDATE playlists SET updated_at=datetime('now') WHERE id=?", (playlist_id,))
+            _playlist_avisar_cambio(conn, pl, yo)
+        conn.commit()
+        res = {'agregadas': agregadas, 'ya_estaban': len([t for t in ids if t in ya]),
+               'no_encontradas': len([t for t in ids if t not in existen]), 'total': len(ids)}
+        if not agregadas and res['ya_estaban']:
+            res['mensaje'] = ('Pista ya se encuentra en la playlist' if len(ids) == 1
+                              else 'Las pistas ya se encuentran en la playlist')
+        return jsonify(res)
+    finally:
+        conn.close()
+
+
+@app.route('/api/v1/playlists/<int:playlist_id>/tracks/quitar', methods=['POST'])
+@api_login_required
+def api_v1_playlist_remove_tracks_lote(playlist_id):
+    """Selección múltiple: {track_ids: [...]} → {quitadas}."""
+    ids = _ids_lote((request.get_json(silent=True) or {}).get('track_ids'))
+    if not ids:
+        return jsonify({'error': 'missing_track_ids'}), 400
+    conn = get_db_connection()
+    try:
+        pl, rol = _playlist_acceso(conn, playlist_id, g.api_user['id'])
+        if not pl:
+            return jsonify({'error': 'not_found'}), 404
+        if rol == 'ver':
+            return jsonify({'error': 'solo_lectura'}), 403
+        marcas = ','.join('?' * len(ids))
+        cur = conn.execute(f'DELETE FROM playlist_tracks WHERE playlist_id=? AND track_id IN ({marcas})',
+                           [playlist_id] + ids)
+        conn.execute("UPDATE playlists SET updated_at=datetime('now') WHERE id=?", (playlist_id,))
+        conn.commit()
+        return jsonify({'quitadas': cur.rowcount})
+    finally:
+        conn.close()
+
 
 @app.route('/api/v1/playlists/<int:playlist_id>/tracks/<int:track_id>', methods=['DELETE'])
 @api_login_required
