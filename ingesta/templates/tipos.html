@@ -130,8 +130,7 @@
       el.innerHTML = `<div class="p-fila"><div class="p-txt"><b>${p.general ? 'Buscando sugerencias en toda la biblioteca' : 'Buscando sugerencias de los artistas que abriste'}</b>
         <span class="tenue">${p.total ? p.hechos + ' de ' + p.total + ' · quedan ~' + min + ' min' : 'Preparando…'}${p.actual ? ' · ' + esc(p.actual) : ''}</span>
         <div class="d-barra" style="margin-top:.5rem"><div style="width:${pct}%"></div></div>
-        ${p.aviso ? `<div class="t-aviso">${p.aviso.limita ? 'MusicBrainz está rechazando consultas (error 503: la conexión pasó de una por segundo, contando Picard u otro programa, o MusicBrainz está caído).' : 'MusicBrainz no responde.'}
-          Espero y reintento solo · <span data-hasta="${p.aviso.hasta}">${p.aviso.segundos} s</span> (intento ${p.aviso.intento} de ${p.aviso.de})</div>` : ''}
+        ${avisoMb(p.aviso)}
         <div class="muy-tenue t-nota" style="margin-top:.35rem">${p.general ? 'El artista que abras pasa adelante en la fila. Se salta lo confirmado y lo que ya tiene sugerencia.' : 'Puedes abrir otro artista: se suma a la fila.'}</div></div>
         <div class="acc" style="display:flex;gap:.4rem;flex-wrap:wrap">${p.general || !t.sin_sugerencia ? '' : '<button class="btn" id="t-todo">Seguir con toda la biblioteca</button>'}
         <button class="btn" id="t-detener">Detener</button></div></div>${chips}`;
@@ -149,6 +148,15 @@
         <span class="tenue">Al abrir un artista se buscan sus sugerencias.${faltan ? ' Para dejarlas listas en todos (' + faltan + ' álbumes, ~' + Math.max(1, Math.round(faltan * 1.2 / 60)) + ' min), usa «Buscar en toda la biblioteca»: se salta lo confirmado y lo que ya tiene sugerencia.' : ''}</span>${nota}</div>
         <button class="btn" id="t-buscar" ${faltan ? '' : 'disabled'}>Buscar en toda la biblioteca</button></div>${chips}`;
     $('t-buscar').onclick = () => post('/api/tipos/buscar', {}).then(r => { if (!r.ok) toast('No se pudo', r.error); cargar(); });
+  }
+
+  function avisoMb(a) {
+    if (!a) return '';
+    const cuenta = `<span data-hasta="${a.hasta}">${a.segundos} s</span>`;
+    if (a.tipo === 'mb_pausa')
+      return `<div class="t-aviso">MusicBrainz no responde: sigo con Discogs y lo vuelvo a probar en ${cuenta}. Lo resuelto sin MusicBrainz se revisa otra vez en la próxima búsqueda.</div>`;
+    return `<div class="t-aviso">${a.limita ? 'MusicBrainz está rechazando consultas (error 503: la conexión pasó de una por segundo, contando Picard u otro programa, o MusicBrainz está caído)' : 'MusicBrainz no responde'}${a.discogs ? ' y Discogs tampoco respondió' : ' y no hay respaldo (falta DISCOGS_TOKEN en el .env)'}.
+      Espero y reintento solo · ${cuenta} (intento ${a.intento} de ${a.de})</div>`;
   }
 
   // ------------------------------------------------------------ artistas
@@ -187,10 +195,16 @@
     });
   }
   const faltantes = () => art ? art.ediciones.filter(e => e.estado === 'sin_sugerencia').length : 0;
+  const pedidosMb = new Set();
   function buscarSiFalta() {
-    // Sus álbumes sin sugerencia se buscan al abrirlo (adelante en la fila si hay una búsqueda general)
+    // Sus álbumes sin sugerencia se buscan al abrirlo (adelante en la fila si hay una búsqueda general); los que se
+    // resolvieron sin MusicBrainz se le vuelven a preguntar una vez, si no está en pausa
     clearTimeout(vigia);
-    if (!faltantes()) return;
+    const a = d && d.pasada && d.pasada.aviso;
+    const mbEnPausa = a && a.tipo === 'mb_pausa' && a.hasta > Date.now() / 1000;
+    const mbPend = !mbEnPausa && !pedidosMb.has(art.id) && art.ediciones.some(e => e.mb_pendiente && e.estado !== 'confirmado');
+    if (mbPend) pedidosMb.add(art.id);
+    if (!faltantes() && !mbPend) return;
     const p = d && d.pasada, id = art.id;
     // si MusicBrainz acaba de fallar no se reintenta solo (el error queda arriba)
     if (p && !p.corriendo && p.estado === 'error' && Date.now() / 1000 - (p.fin || 0) < 120) return;
@@ -198,7 +212,8 @@
     (yaVa ? Promise.resolve({ok: true}) : post('/api/tipos/buscar', {artista: id})).then(r => {
       if (!r.ok) { toast('No se pudo', r.error); return; }
       if (!yaVa) cargar().then(() => { if (art && art.id === id) pintarArtista(); });
-      vigilar(id, faltantes());
+      if (faltantes()) vigilar(id, faltantes());
+      else setTimeout(() => { if (art && art.id === id) refrescar(); }, 4000);
     });
   }
   function vigilar(id, antes) {
@@ -285,7 +300,8 @@
       sug = `<span class="chip">Buscando…</span><span class="tenue t-nota">${e.sugerido ? 'el álbum cambió desde la última búsqueda' : 'MusicBrainz responde de a una consulta por segundo'}</span>`;
     } else {
       sug = `<span class="chip c-${e.estado}">${CERTEZA[e.estado]}</span>` +
-        (e.sugerido ? `<span>Sugerido: <b>${NOMBRE[e.sugerido]}</b></span>` : '<span class="tenue">Sin pistas suficientes: elige tú</span>');
+        (e.sugerido ? `<span>Sugerido: <b>${NOMBRE[e.sugerido]}</b></span>` : '<span class="tenue">Sin pistas suficientes: elige tú</span>') +
+        (e.mb_pendiente ? '<span class="muy-tenue t-nota">sin MusicBrainz (se reintenta)</span>' : '');
     }
     const fuentes = (e.fuentes || []).length ? `<details><summary>¿Por qué?</summary><div class="t-fuentes">${e.fuentes.map(f =>
         `<div class="${f.tipo && e.sugerido && f.tipo !== e.sugerido && !(f.tipo === '~ep' && e.sugerido !== 'ep') ? 'no' : ''}">· ${esc(f.detalle)}</div>`).join('')}</div></details>` : '';
