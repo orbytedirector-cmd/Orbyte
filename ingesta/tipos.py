@@ -589,37 +589,55 @@ def decidir(votos):
     return sugerido, 'revisar'                           # solo pistas del nombre o la duración
 
 
-def sugerir(e, etiquetas, cliente, discogs=None):
-    """Sugerencia para una edición → {'sugerido', 'certeza', 'fuentes', 'mb_grupo'}. Lanza edicion.SinRed."""
+def sugerir(e, etiquetas, cliente, discogs=None, mb_activo=True):
+    """Sugerencia para una edición → {'sugerido', 'certeza', 'fuentes', 'mb_grupo', 'mb_caido'}.
+
+    Si MusicBrainz no responde (o está en pausa: mb_activo=False) se sigue con Discogs, y la sugerencia queda marcada
+    para volver a consultar MusicBrainz en la próxima búsqueda. Lanza edicion.SinRed solo si ninguna fuente en línea
+    respondió (sin internet, o MusicBrainz caído y sin Discogs): así no se guardan sugerencias a ciegas."""
     votos = []
     rt = etiquetas.get('releasetype')
     if rt:
         t = tipo_de_texto(rt)
         votos.append({'fuente': 'etiqueta', 'tipo': t, 'fuerza': 2 if t else 0, 'crudo': rt,
                       'detalle': f'Etiqueta RELEASETYPE del archivo: «{rt}»' + ('' if t else ' (no se entiende)')})
-    mb = None
+    mb, mb_caido = None, None
     if cliente is not None:
-        mb = _mb_id(cliente, etiquetas)
-        if mb:
-            votos.append(mb)
+        if not mb_activo:
+            mb_caido = 'en pausa'
         else:
-            mb = _mb_buscar(cliente, e['artista'], e['album'], e['n'])
-            if mb:
-                votos.append(mb)
+            try:
+                mb = _mb_id(cliente, etiquetas)
+                if mb:
+                    votos.append(mb)
+                else:
+                    mb = _mb_buscar(cliente, e['artista'], e['album'], e['n'])
+                    if mb:
+                        votos.append(mb)
+            except edicion.SinRed as ex:
+                mb_caido = str(ex) or 'sin respuesta'
     votos += _pistas(e)
     sugerido, certeza = decidir(votos)
-    if discogs and certeza != 'segura':
+    dc_respondio = False
+    if discogs and (certeza != 'segura' or mb_caido):
         try:
             dv = _discogs_voto(discogs, e)
+            dc_respondio = True
         except Exception as ex:  # noqa: BLE001  (FalloFuente: token rechazado, Discogs caído…)
             log.info('Tipos · Discogs: %s', ex)
             dv = None
         if dv:
             votos.append(dv)
             sugerido, certeza = decidir(votos)
+    if mb_caido:
+        if not dc_respondio:
+            raise edicion.SinRed(mb_caido)
+        votos.append({'fuente': 'mb_caido', 'tipo': None, 'fuerza': 0,
+                      'detalle': 'MusicBrainz no respondió: se usó Discogs y se vuelve a consultar MusicBrainz '
+                                 'en la próxima búsqueda'})
     grupo = next((v.get('grupo') for v in votos if v.get('grupo')), None) or etiquetas.get('mb_grupo')
     votos.sort(key=lambda v: (-v['fuerza'], _ORDEN_FUENTE.get(v['fuente'], 9)))
-    return {'sugerido': sugerido, 'certeza': certeza, 'fuentes': votos, 'mb_grupo': grupo}
+    return {'sugerido': sugerido, 'certeza': certeza, 'fuentes': votos, 'mb_grupo': grupo, 'mb_caido': bool(mb_caido)}
 
 
 def guardar_sugerencia(con, e, res):
@@ -799,6 +817,7 @@ def vista_edicion(con, e, filas=None):
     est = _estado_edicion(e, filas if filas is not None else filas_de(con, e['rutas']))
     return {'clave': e['clave'], 'id': e['ids'][0], 'ids': e['ids'], 'album': e['album'], 'anio': e['anio'],
             'artista': e['artista'], 'mb_grupo': est['mb_grupo'],
+            'mb_pendiente': any(f.get('fuente') == 'mb_caido' for f in est['fuentes']),
             'n': e['n'], 'min': round((e['dur'] or 0) / 60), 'n_discos': e['n_discos'],
             'tipo': est['tipo'], 'sugerido': est['sugerido'], 'certeza': est['certeza'], 'fuentes': est['fuentes'],
             'a_mano': est['a_mano'], 'estado': _estado_ui(est, e)}
@@ -846,7 +865,8 @@ def _necesita(e, filas, rehacer=False):
     est = _estado_edicion(e, filas)
     if est['tipo']:
         return False
-    return rehacer or not est['completo'] or not est['sugerido_en'] or est['firma_guardada'] != e['firma']
+    return (rehacer or not est['completo'] or not est['sugerido_en'] or est['firma_guardada'] != e['firma']
+            or any(f.get('fuente') == 'mb_caido' for f in est['fuentes']))
 
 
 class Pasada:
@@ -865,6 +885,7 @@ class Pasada:
         self.cola = []                  # [(artist_id, rehacer)] pedidos desde la pantalla
         self._saliendo = False
         self._pedir_general = False
+        self._mb_hasta, self._mb_fallos = 0.0, 0
         self.d = {'estado': None, 'total': 0, 'hechos': 0, 'actual': None, 'inicio': None, 'fin': None,
                   'error': None, 'artista': None, 'general': False, 'recuperadas': 0}
         try:
@@ -922,32 +943,48 @@ class Pasada:
         self.detener.set()
 
     ESPERAS = (30, 60, 120, 240, 300, 300, 300)      # ~22 min en total antes de rendirse
+    PAUSA_MB = (60, 120, 300, 600)                    # MusicBrainz caído: se le deja descansar y se sigue con Discogs
 
     def _sugerir_con_paciencia(self, e, con, cliente, dc):
         """MusicBrainz responde 503 cuando la IP de la casa pasa de una consulta por segundo (sumando todo lo que
-        consulta desde esa conexión: Picard, otro programa…) o cuando está caído. En vez de cortar la búsqueda, se
-        espera cada vez más y se reintenta el mismo álbum; lo hecho ya quedó guardado. → None si lo detuvieron."""
+        consulta desde esa conexión: Picard, otro programa…) o cuando está caído. Entonces se sigue con Discogs y se
+        vuelve a probar MusicBrainz cada vez más espaciado (lo resuelto sin él se revisa en la próxima búsqueda).
+        Si tampoco responde Discogs (o no hay DISCOGS_TOKEN), se espera y se reintenta el mismo álbum.
+        → None si lo detuvieron."""
         for n, espera in enumerate(self.ESPERAS + (None,), 1):
+            mb_activo = time.time() >= self._mb_hasta
             try:
-                res = sugerir(e, leer_etiquetas(_primer_audio(con, e['ids'])), cliente, dc)
-                with self.lock:
-                    self.d['aviso'] = None
-                return res
+                res = sugerir(e, leer_etiquetas(_primer_audio(con, e['ids'])), cliente, dc, mb_activo=mb_activo)
             except edicion.SinRed as ex:
+                # ninguna fuente en línea respondió: se espera y se reintenta (probando MusicBrainz otra vez)
+                self._mb_hasta = 0.0
                 if espera is None:
                     raise
                 limita = '503' in str(ex) or '429' in str(ex)
                 log.warning('Tipos · MusicBrainz %s; reintento en %s s (%s/%s)', ex, espera, n, len(self.ESPERAS))
                 with self.lock:
-                    self.d['aviso'] = {'limita': limita, 'segundos': espera, 'hasta': time.time() + espera,
-                                       'intento': n, 'de': len(self.ESPERAS), 'error': str(ex)[:120]}
+                    self.d['aviso'] = {'tipo': 'espera', 'limita': limita, 'segundos': espera,
+                                       'hasta': time.time() + espera, 'intento': n, 'de': len(self.ESPERAS),
+                                       'error': str(ex)[:120], 'discogs': dc is not None}
                 if self.detener.wait(espera):
                     return None
+                continue
             except Exception as ex:  # noqa: BLE001
                 log.warning('Tipos · %s: %s', e['clave'], ex)
                 return {'sugerido': None, 'certeza': 'revisar', 'mb_grupo': None,
                         'fuentes': [{'fuente': 'error', 'tipo': None, 'fuerza': 0,
                                      'detalle': f'No se pudo revisar: {type(ex).__name__}: {ex}'}]}
+            with self.lock:
+                if res.get('mb_caido') and mb_activo:          # recién falló: pausa más larga cada vez
+                    pausa = self.PAUSA_MB[min(self._mb_fallos, len(self.PAUSA_MB) - 1)]
+                    self._mb_fallos += 1
+                    self._mb_hasta = time.time() + pausa
+                    self.d['aviso'] = {'tipo': 'mb_pausa', 'segundos': pausa, 'hasta': self._mb_hasta}
+                    log.warning('Tipos · MusicBrainz no responde; sigo con Discogs y lo pruebo en %s s', pausa)
+                elif not res.get('mb_caido'):
+                    self._mb_fallos, self._mb_hasta = 0, 0.0
+                    self.d['aviso'] = None
+            return res
 
     def _correr(self, db, cliente):
         tidal = None
@@ -1064,8 +1101,11 @@ def sugerir_carpeta(db, cliente, carpeta):
             est = _estado_edicion(e, filas_de(con, e['rutas']))
             if est['tipo']:
                 return
-            res = sugerir(e, leer_etiquetas(_primer_audio(con, e['ids'])), cliente,
-                          _discogs() if cliente is not None else None)
+            try:
+                res = sugerir(e, leer_etiquetas(_primer_audio(con, e['ids'])), cliente,
+                              _discogs() if cliente is not None else None)
+            except edicion.SinRed:
+                return                                  # se busca al abrir el artista
             if not _con_mb(res):
                 t = _cliente_tidal()
                 if t:
