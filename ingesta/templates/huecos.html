@@ -104,7 +104,7 @@
     if (el.hidden) return;
     const r = d.revision;
     el.innerHTML = `<div class="p-fila"><div class="p-txt"><b>Revisión de Claude</b>
-        <div class="tenue t-nota">${r ? `Importada el ${new Date(r.importado * 1000).toLocaleString('es-CL')}${r.generos ? ' · ' + esc(r.generos.join(', ')) : ''}.` : 'Exporta el listado, mándaselo a Claude y vuelve a importar el archivo que te devuelva.'}</div>
+        <div class="tenue t-nota">${r ? `Última importada el ${new Date(r.importado * 1000).toLocaleString("es-CL")}${r.generos && r.generos.length ? " · géneros revisados: " + esc(r.generos.join(", ")) : ""}. Las revisiones se suman.` : 'Exporta el listado, mándaselo a Claude y vuelve a importar el archivo que te devuelva.'}</div>
         ${r && r.resumen ? `<div class="t-nota" style="margin-top:.35rem">${esc(r.resumen)}</div>` : ''}</div>
       <div class="acciones" style="margin:0">${hay ? '<a class="btn" href="/api/huecos/exportar">Exportar para revisión</a>' : ''}<button class="btn oro" id="h-importar">Importar revisión</button></div></div>`;
     $('h-importar').onclick = () => $('h-archivo').click();

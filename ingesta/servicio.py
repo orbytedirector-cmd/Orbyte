@@ -3466,7 +3466,8 @@ def api_huecos_exportar():
 @app.route('/api/huecos/importar', methods=['POST'])
 def api_huecos_importar():
     try:
-        n, extras = huecos_mod.importar(os.path.join(DATOS, 'huecos_revision.json'), request.get_json(silent=True))
+        n, extras = huecos_mod.importar(os.path.join(DATOS, 'huecos_revision.json'), request.get_json(silent=True),
+                                        generacion_huecos)
     except ValueError as e:
         return jsonify(ok=False, error=str(e)), 400
     return jsonify(ok=True, items=n, extras=extras)
