@@ -39,6 +39,7 @@ from . import titulos as titulos_mod
 from concurrent.futures import ThreadPoolExecutor
 from . import recursos
 from . import huecos as huecos_mod
+from . import tipos as tipos_mod
 from . import compat24
 from . import caratulas as caratulas_mod
 from . import artistas as artistas_mod
@@ -3482,6 +3483,108 @@ def api_huecos_marcar():
     huecos_mod.marcar(os.path.join(DATOS, 'huecos_marcas.json'), fid, datos.get('estado'))
     return jsonify(ok=True)
 
+
+
+# ─────────────────────────── tipos de álbum (30-11-2026) ───────────────────────────
+# Studio · Live · EP + Singles · Otros: la pasada sugiere, Niko confirma por artista; Orbyte usa solo lo confirmado.
+
+pasada_tipos = tipos_mod.Pasada(os.path.join(DATOS, 'tipos.json'))
+
+
+def _db_tipos():
+    db = almacen.ajustes().get('db_orbyte')
+    if not db or not os.path.isfile(db):
+        raise ValueError(f'No se encontró music.db ({db})')
+    return db
+
+
+@app.route('/tipos')
+def tipos_pagina():
+    return render_template('tipos.html', pagina='tipos', artista=request.args.get('artista', type=int))
+
+
+@app.route('/api/tipos')
+def api_tipos():
+    try:
+        d = tipos_mod.artistas(_db_tipos())
+    except (ValueError, sqlite3.Error) as e:
+        return jsonify(error=str(e)), 409
+    d['pasada'] = pasada_tipos.estado()
+    d['nombres'] = tipos_mod.NOMBRES
+    return jsonify(d)
+
+
+@app.route('/api/tipos/artista/<int:artist_id>')
+def api_tipos_artista(artist_id):
+    try:
+        return jsonify(tipos_mod.de_artista(_db_tipos(), artist_id))
+    except (ValueError, sqlite3.Error) as e:
+        return jsonify(error=str(e)), 409
+
+
+@app.route('/api/tipos/buscar', methods=['POST'])
+def api_tipos_buscar():
+    datos = request.get_json(silent=True) or {}
+    artista = datos.get('artista') if isinstance(datos.get('artista'), int) else None
+    try:
+        db = _db_tipos()
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 409
+    cliente = vigilante.cliente_mb if almacen.ajustes().get('musicbrainz', '1') == '1' else None
+    ok = pasada_tipos.iniciar(db, cliente, artist_id=artista, rehacer=bool(artista and datos.get('rehacer')))
+    return jsonify(ok=ok, error=None if ok else 'Ya hay una búsqueda en curso')
+
+
+@app.route('/api/tipos/detener', methods=['POST'])
+def api_tipos_detener():
+    pasada_tipos.parar()
+    return jsonify(ok=True)
+
+
+@app.route('/api/tipos/confirmar', methods=['POST'])
+def api_tipos_confirmar():
+    datos = request.get_json(silent=True) or {}
+    try:
+        return jsonify(tipos_mod.confirmar(_db_tipos(), str(datos.get('clave') or ''), datos.get('tipo')))
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+
+
+@app.route('/api/tipos/deshacer', methods=['POST'])
+def api_tipos_deshacer():
+    datos = request.get_json(silent=True) or {}
+    try:
+        return jsonify(tipos_mod.deshacer(_db_tipos(), str(datos.get('clave') or '')))
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+
+
+@app.route('/api/tipos/seguras', methods=['POST'])
+def api_tipos_seguras():
+    datos = request.get_json(silent=True) or {}
+    artista = datos.get('artista')
+    if not isinstance(artista, int):
+        return jsonify(ok=False, error='Falta el artista'), 400
+    claves = [str(c) for c in datos.get('claves') or []]
+    try:
+        n = tipos_mod.confirmar_seguras(_db_tipos(), artista, set(claves))
+    except ValueError as e:
+        return jsonify(ok=False, error=str(e)), 400
+    return jsonify(ok=True, confirmadas=n)
+
+
+def _tipo_de_nuevo(carpeta):
+    """Al terminar la metadata de un álbum: su sugerencia de tipo, en segundo plano."""
+    try:
+        db = _db_tipos()
+    except ValueError:
+        return
+    cliente = vigilante.cliente_mb if almacen.ajustes().get('musicbrainz', '1') == '1' else None
+    threading.Thread(target=tipos_mod.sugerir_carpeta, args=(db, cliente, carpeta), daemon=True,
+                     name='tipo-nuevo').start()
+
+
+procesador.al_completar = _tipo_de_nuevo
 
 # ─────────────────────────── álbumes fantasma ───────────────────────────
 

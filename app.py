@@ -828,6 +828,22 @@ def get_db_connection():
         "CREATE INDEX IF NOT EXISTS idx_tracks_dedupe_norm "
         "ON tracks (LOWER(TRIM(title)), LOWER(TRIM(artist)))"
     )
+    # Tipos de álbum (30-11-2026): Studio / Live / EP + Singles / Otros, por ruta
+    # del álbum. La llena la Ingesta (ingesta/tipos.py, misma DDL); acá solo se
+    # lee `tipo` (lo confirmado por Niko — lo sugerido no se usa en Orbyte).
+    conn.execute('''
+        CREATE TABLE IF NOT EXISTS album_tipo (
+            path          TEXT PRIMARY KEY,
+            tipo          TEXT,
+            sugerido      TEXT,
+            certeza       TEXT,
+            fuentes       TEXT,
+            mb_grupo      TEXT,
+            firma         TEXT,
+            sugerido_en   REAL,
+            confirmado_en REAL,
+            a_mano        INTEGER DEFAULT 0
+        )''')
     # Lazy migration: tabla de usuarios (login/sesiones). CREATE TABLE IF NOT
     # EXISTS es prácticamente gratis una vez creada la tabla.
     conn.execute('''
@@ -2751,6 +2767,22 @@ def _api_v1_filtered_albums(conn, filter_type, filter_value, page, sort, dir_, p
                        LEFT JOIN track_meta tm ON tm.track_id=t.id
                        WHERE t.genre=? OR tm.genre_primary=?'''
         return _paginate(conn, count_sql, [filter_value, filter_value], data_sql, [filter_value, filter_value], page, order, page_size=page_size)
+    if filter_type == 'tipo':
+        # Tipos de álbum (30-11-2026): studio|live|ep|otros|sin (lo confirmado en la Ingesta)
+        if filter_value not in TIPOS_ALBUM:
+            return [], 0, 1
+        count_sql = f'''SELECT COUNT(*) FROM albums al
+                        LEFT JOIN album_tipo atp ON atp.path=al.path WHERE {_TIPO_SQL}=?'''
+        data_sql = f'''SELECT al.id, al.name, al.cover_path, al.primary_format, al.year,
+                              al.track_count, al.total_duration, al.artist_id,
+                              ar.name as artist_name, 'yellow' as album_led,
+                              COALESCE(apc.pop_score, 0) as pop_score
+                       FROM albums al
+                       LEFT JOIN artists ar ON al.artist_id=ar.id
+                       LEFT JOIN album_pop_cache apc ON apc.album_id=al.id
+                       LEFT JOIN album_tipo atp ON atp.path=al.path
+                       WHERE {_TIPO_SQL}=?'''
+        return _paginate(conn, count_sql, [filter_value], data_sql, [filter_value], page, order, page_size=page_size)
     if filter_type == 'led':
         count_sql = '''SELECT COUNT(DISTINCT al.id)
                        FROM albums al JOIN tracks t ON t.album_id=al.id
@@ -3580,6 +3612,52 @@ def _normalize_lastfm_count(value):
         return None
 
 
+# ── Tipos de álbum (30-11-2026) ─────────────────────────────────────────────
+# Secciones de la ficha del artista. «sin» = todavía sin confirmar en la Ingesta.
+TIPOS_ALBUM = ('studio', 'live', 'ep', 'otros', 'sin')
+TIPOS_ALBUM_NOMBRE = {'studio': 'Studio', 'live': 'Live', 'ep': 'EP + Singles',
+                      'otros': 'Otros', 'sin': 'Sin clasificar'}
+_TIPO_SQL = "COALESCE(atp.tipo, 'sin')"
+_TIPO_ORDEN_SQL = ("CASE COALESCE(atp.tipo, 'sin') WHEN 'studio' THEN 0 WHEN 'live' THEN 1 "
+                   "WHEN 'ep' THEN 2 WHEN 'otros' THEN 3 ELSE 4 END")
+
+
+def _tipo_pedido():
+    """?tipo=studio|live|ep|otros|sin (otro valor o ninguno = todos)."""
+    t = (request.args.get('tipo') or '').strip().lower()
+    return t if t in TIPOS_ALBUM else None
+
+
+def _albumes_artista(conn, artist_id, tipo=None, limite=None):
+    """Álbumes del artista con su tipo confirmado. El filtro va en el SQL; sin
+    filtro, ordenados por sección (Studio, Live, EP + Singles, Otros, Sin
+    clasificar) y dentro de cada una por año — si no hay nada confirmado, el
+    orden es el de siempre (año, nombre)."""
+    sql = (f'SELECT al.*, atp.tipo AS tipo FROM albums al '
+           f'LEFT JOIN album_tipo atp ON atp.path = al.path WHERE al.artist_id=?')
+    args = [artist_id]
+    if tipo:
+        sql += f' AND {_TIPO_SQL}=?'
+        args.append(tipo)
+    sql += f' ORDER BY {_TIPO_ORDEN_SQL}, al.year, al.name'
+    if limite:
+        sql += f' LIMIT {int(limite)}'
+    return conn.execute(sql, args).fetchall()
+
+
+def _tipos_artista(conn, artist_id):
+    """[{tipo, nombre, n}] con lo que tiene el artista (para los chips); vacío si
+    no hay ningún álbum confirmado (la ficha se ve como siempre)."""
+    filas = dict(conn.execute(
+        f'SELECT {_TIPO_SQL} AS k, COUNT(*) FROM albums al '
+        f'LEFT JOIN album_tipo atp ON atp.path = al.path WHERE al.artist_id=? GROUP BY k',
+        (artist_id,)).fetchall())
+    if not any(filas.get(t) for t in TIPOS_ALBUM if t != 'sin'):
+        return []
+    return [{'tipo': t, 'nombre': TIPOS_ALBUM_NOMBRE[t], 'n': filas[t]}
+            for t in TIPOS_ALBUM if filas.get(t)]
+
+
 @app.route('/api/v1/artist/<int:artist_id>')
 @api_login_required
 def api_v1_artist_detail(artist_id):
@@ -3591,11 +3669,14 @@ def api_v1_artist_detail(artist_id):
         # Ticket 13 §3 Lote A: LIMIT 100 como techo de seguridad (no
         # paginación real) — ningún artista real de una biblioteca personal
         # debería superarlo.
-        albums_raw = conn.execute(
-            'SELECT *, artist_id FROM albums WHERE artist_id=? ORDER BY year, name LIMIT 100',
-            (artist_id,)
-        ).fetchall()
-        total_tracks = sum(a['track_count'] or 0 for a in albums_raw)
+        # Tipos de álbum (30-11-2026): ?tipo= filtra en el SQL; cada álbum trae
+        # `tipo` (null = sin confirmar) y la respuesta `tipos` (chips, vacío si
+        # el artista no tiene nada confirmado) y `tipo_filtro`.
+        tipo_filtro = _tipo_pedido()
+        albums_raw = _albumes_artista(conn, artist_id, tipo_filtro, limite=100)
+        tipos = _tipos_artista(conn, artist_id)
+        total_tracks = conn.execute('SELECT COALESCE(SUM(track_count), 0) FROM albums WHERE artist_id=?',
+                                    (artist_id,)).fetchone()[0]
         albums = []
         for a in albums_raw:
             d = dict(a)
@@ -3713,6 +3794,7 @@ def api_v1_artist_detail(artist_id):
             'bio': ar_data.get('bio'), 'nationality': ar_data.get('nationality'),
             'flag': ar_data.get('flag'), 'genres': genres,
             'total_tracks': total_tracks, 'albums': albums,
+            'tipos': tipos, 'tipo_filtro': tipo_filtro,
             'similar_artists': similar_artists, 'top_tracks': top_tracks,
             # Ticket 39: normalizado (ver _normalize_lastfm_count) -- antes
             # se mandaba ar_data.get(...) crudo, que podia llegar como
@@ -7561,10 +7643,13 @@ def artist(artist_id):
         ar = conn.execute('SELECT * FROM artists WHERE id=?', (artist_id,)).fetchone()
         if not ar: return "Artist not found", 404
         # albums already have track_count and total_duration pre-computed
-        albums_raw = conn.execute(
-            'SELECT *, artist_id FROM albums WHERE artist_id=? ORDER BY year, name', (artist_id,)
-        ).fetchall()
-        total_tracks = sum(a['track_count'] or 0 for a in albums_raw)
+        # Tipos de álbum (30-11-2026): ?tipo= filtra en el SQL; sin filtro van
+        # por sección (ver _albumes_artista).
+        tipo_filtro = _tipo_pedido()
+        albums_raw = _albumes_artista(conn, artist_id, tipo_filtro)
+        tipos = _tipos_artista(conn, artist_id)
+        total_tracks, total_albums = conn.execute(
+            'SELECT COALESCE(SUM(track_count), 0), COUNT(*) FROM albums WHERE artist_id=?', (artist_id,)).fetchone()
 
         # Enrich each album with dominant led_color from its tracks
         albums = []
@@ -7635,7 +7720,19 @@ def artist(artist_id):
             d['artist_id'] = artist_id
             top_tracks.append(d)
 
+        # Secciones: solo cuando el artista tiene algo confirmado y no hay filtro.
+        secciones = []
+        if tipos and not tipo_filtro:
+            for t in TIPOS_ALBUM:
+                del_tipo = [a for a in albums if (a.get('tipo') or 'sin') == t]
+                if del_tipo:
+                    secciones.append({'tipo': t, 'nombre': TIPOS_ALBUM_NOMBRE[t], 'albums': del_tipo})
+        else:
+            secciones = [{'tipo': None, 'nombre': None, 'albums': albums}]
+
         return render_template('artist.html', artist=ar_data, albums=albums,
+                               secciones=secciones, tipos=tipos, tipo_filtro=tipo_filtro,
+                               total_albums=total_albums,
                                total_tracks=total_tracks,
                                fav_ids=_user_fav_track_ids(conn, session.get('user_id')),
                                genres=genres, similar_artists=similar_artists,

@@ -15,6 +15,7 @@ import urllib.parse
 from collections import Counter
 
 from . import analisis, edicion
+from . import tipos as tipos_mod
 
 try:
     import mutagen
@@ -328,6 +329,8 @@ def unificar(db, biblioteca, ids, nombre_final, registro):
                 nueva = nueva_ruta(t['file_path'])
                 if nueva != t['file_path']:
                     con.execute('UPDATE tracks SET file_path=? WHERE id=?', (nueva, t['id']))
+            for viejo, nuevo in cambios_ruta:
+                tipos_mod.mover_rutas(con, viejo, nuevo)
             registro(f'Rutas actualizadas en la base ({len(albumes)} álbumes)')
 
     # ── 3) tags de los archivos ──
