@@ -34,6 +34,7 @@
   .t-art .cnt .w { color: var(--error); margin-left: .35rem; }
   .t-art.listo .nom { color: var(--texto-2); }
   .t-cab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .6rem; align-items: center; margin-bottom: .8rem; }
+  .t-aviso { margin-top: .45rem; font-size: .8rem; color: var(--oro-claro); }
   .t-buscando { margin-top: .3rem; font-size: .8rem; color: var(--oro-claro); }
   .t-buscando::before { content: ''; display: inline-block; width: .55rem; height: .55rem; margin-right: .4rem; border-radius: 50%;
                         background: var(--oro); animation: t-latido 1.1s ease-in-out infinite; vertical-align: .05rem; }
@@ -129,10 +130,13 @@
       el.innerHTML = `<div class="p-fila"><div class="p-txt"><b>${p.general ? 'Buscando sugerencias en toda la biblioteca' : 'Buscando sugerencias de los artistas que abriste'}</b>
         <span class="tenue">${p.total ? p.hechos + ' de ' + p.total + ' · quedan ~' + min + ' min' : 'Preparando…'}${p.actual ? ' · ' + esc(p.actual) : ''}</span>
         <div class="d-barra" style="margin-top:.5rem"><div style="width:${pct}%"></div></div>
+        ${p.aviso ? `<div class="t-aviso">${p.aviso.limita ? 'MusicBrainz está rechazando consultas (error 503: la conexión pasó de una por segundo, contando Picard u otro programa, o MusicBrainz está caído).' : 'MusicBrainz no responde.'}
+          Espero y reintento solo · <span data-hasta="${p.aviso.hasta}">${p.aviso.segundos} s</span> (intento ${p.aviso.intento} de ${p.aviso.de})</div>` : ''}
         <div class="muy-tenue t-nota" style="margin-top:.35rem">${p.general ? 'El artista que abras pasa adelante en la fila. Se salta lo confirmado y lo que ya tiene sugerencia.' : 'Puedes abrir otro artista: se suma a la fila.'}</div></div>
         <div class="acc" style="display:flex;gap:.4rem;flex-wrap:wrap">${p.general || !t.sin_sugerencia ? '' : '<button class="btn" id="t-todo">Seguir con toda la biblioteca</button>'}
         <button class="btn" id="t-detener">Detener</button></div></div>${chips}`;
       $('t-detener').onclick = () => post('/api/tipos/detener').then(cargar);
+      el.querySelectorAll('[data-hasta]').forEach(x => { const f = () => { const r = Math.max(0, Math.round(+x.dataset.hasta - Date.now() / 1000)); x.textContent = r + ' s'; if (r && document.body.contains(x)) setTimeout(f, 1000); }; f(); });
       if ($('t-todo')) $('t-todo').onclick = () => post('/api/tipos/buscar', {}).then(cargar);
       return;
     }
