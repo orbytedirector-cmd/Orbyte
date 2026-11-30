@@ -913,13 +913,41 @@ class Pasada:
             self._pedir_general = artist_id is None
             self.cola = [(artist_id, rehacer)] if artist_id else []
             self.d.update(estado='corriendo', total=0, hechos=0, actual=None, inicio=time.time(), fin=None,
-                          error=None, artista=artist_id, general=artist_id is None, recuperadas=0)
+                          error=None, aviso=None, artista=artist_id, general=artist_id is None, recuperadas=0)
         self.hilo = threading.Thread(target=self._correr, args=(db, cliente), daemon=True, name='tipos')
         self.hilo.start()
         return True
 
     def parar(self):
         self.detener.set()
+
+    ESPERAS = (30, 60, 120, 240, 300, 300, 300)      # ~22 min en total antes de rendirse
+
+    def _sugerir_con_paciencia(self, e, con, cliente, dc):
+        """MusicBrainz responde 503 cuando la IP de la casa pasa de una consulta por segundo (sumando todo lo que
+        consulta desde esa conexión: Picard, otro programa…) o cuando está caído. En vez de cortar la búsqueda, se
+        espera cada vez más y se reintenta el mismo álbum; lo hecho ya quedó guardado. → None si lo detuvieron."""
+        for n, espera in enumerate(self.ESPERAS + (None,), 1):
+            try:
+                res = sugerir(e, leer_etiquetas(_primer_audio(con, e['ids'])), cliente, dc)
+                with self.lock:
+                    self.d['aviso'] = None
+                return res
+            except edicion.SinRed as ex:
+                if espera is None:
+                    raise
+                limita = '503' in str(ex) or '429' in str(ex)
+                log.warning('Tipos · MusicBrainz %s; reintento en %s s (%s/%s)', ex, espera, n, len(self.ESPERAS))
+                with self.lock:
+                    self.d['aviso'] = {'limita': limita, 'segundos': espera, 'hasta': time.time() + espera,
+                                       'intento': n, 'de': len(self.ESPERAS), 'error': str(ex)[:120]}
+                if self.detener.wait(espera):
+                    return None
+            except Exception as ex:  # noqa: BLE001
+                log.warning('Tipos · %s: %s', e['clave'], ex)
+                return {'sugerido': None, 'certeza': 'revisar', 'mb_grupo': None,
+                        'fuentes': [{'fuente': 'error', 'tipo': None, 'fuerza': 0,
+                                     'detalle': f'No se pudo revisar: {type(ex).__name__}: {ex}'}]}
 
     def _correr(self, db, cliente):
         tidal = None
@@ -967,15 +995,9 @@ class Pasada:
                     with self.lock:
                         self.d['actual'] = f'{e["artista"]} — {e["album"]}'
                         self.d['artista_actual'] = e['artist_id']
-                    try:
-                        res = sugerir(e, leer_etiquetas(_primer_audio(con, e['ids'])), cliente, dc)
-                    except edicion.SinRed:
-                        raise
-                    except Exception as ex:  # noqa: BLE001
-                        log.warning('Tipos · %s: %s', e['clave'], ex)
-                        res = {'sugerido': None, 'certeza': 'revisar', 'mb_grupo': None,
-                               'fuentes': [{'fuente': 'error', 'tipo': None, 'fuerza': 0,
-                                            'detalle': f'No se pudo revisar: {type(ex).__name__}: {ex}'}]}
+                    res = self._sugerir_con_paciencia(e, con, cliente, dc)
+                    if res is None:                    # lo detuvieron mientras esperaba a MusicBrainz
+                        break
                     # Tidal, solo si MusicBrainz no encontró nada (la sesión se abre la primera vez que hace falta)
                     if cliente is not None and not _con_mb(res):
                         if tidal is None:
@@ -993,15 +1015,17 @@ class Pasada:
             with self.lock:
                 self._saliendo = True
                 self.d.update(estado='detenido' if self.detener.is_set() else 'listo', fin=time.time(), actual=None,
-                              artista_actual=None)
+                              artista_actual=None, aviso=None)
                 self.cola = []
                 self._guardar()
         except edicion.SinRed as ex:
+            msg = ('MusicBrainz siguió rechazando las consultas por más de 20 minutos (error 503: la conexión de la casa '
+                   'pasó de una consulta por segundo, o MusicBrainz está caído). Lo hecho quedó guardado; prueba más tarde.'
+                   if '503' in str(ex) or '429' in str(ex) else f'Sin conexión con MusicBrainz ({ex})')
             with self.lock:
                 self._saliendo = True
                 self.cola = []
-                self.d.update(estado='error', error=f'Sin conexión con MusicBrainz ({ex})', fin=time.time(),
-                              actual=None, artista_actual=None)
+                self.d.update(estado='error', error=msg, fin=time.time(), actual=None, artista_actual=None, aviso=None)
                 self._guardar()
         except Exception as ex:  # noqa: BLE001
             log.exception('Tipos · la búsqueda falló')
