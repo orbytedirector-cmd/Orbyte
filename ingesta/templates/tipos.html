@@ -51,7 +51,10 @@
   .t-ed img, .t-ed .sin-img { width: 72px; height: 72px; border-radius: 6px; object-fit: cover; background: var(--elev); }
   .t-ed .tit { font-weight: 600; overflow-wrap: anywhere; }
   .t-ed .tit a:hover { color: var(--oro-claro); }
-  .t-ed .s { color: var(--texto-2); font-size: .8rem; margin-top: .1rem; }
+  .t-ed .s { color: var(--texto-2); font-size: .8rem; margin-top: .1rem; display: flex; flex-wrap: wrap; gap: .3rem .9rem; align-items: baseline; }
+  .t-ext { display: inline-flex; gap: .7rem; }
+  .t-ext a { color: var(--texto-3); text-decoration: underline; text-underline-offset: 2px; }
+  .t-ext a:hover { color: var(--oro-claro); }
   .t-sug { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-top: .4rem; font-size: .84rem; }
   .c-segura { color: var(--ok); border-color: rgba(61, 220, 132, .4); }
   .c-probable { color: var(--oro-claro); border-color: var(--borde-oro); }
@@ -90,7 +93,7 @@
   const NOMBRE = {studio: 'Studio', live: 'Live', ep: 'EP + Singles', otros: 'Otros'};
   const TIPOS = ['studio', 'live', 'ep', 'otros'];
   const CERTEZA = {segura: 'Segura', probable: 'Probable', revisar: '⚠ Revisar', sin_sugerencia: 'Sin sugerencia', confirmado: 'Confirmado'};
-  const FUENTE = {mb_id: 'MusicBrainz (ID)', etiqueta: 'Etiqueta', mb_busqueda: 'MusicBrainz', tidal: 'Tidal', nombre: 'Nombre',
+  const FUENTE = {mb_id: 'MusicBrainz (ID)', etiqueta: 'Etiqueta', mb_busqueda: 'MusicBrainz', discogs: 'Discogs', tidal: 'Tidal', nombre: 'Nombre',
                   varios: 'Varios artistas', duracion: 'Duración', error: 'Error'};
   const FILTROS = [['pendientes', 'Con pendientes'], ['revisar', '⚠ Con dudosos'], ['seguras', 'Con seguras'], ['listos', 'Completos'], ['todos', 'Todos']];
   const leer = (k, def) => { try { return localStorage.getItem(k) || def; } catch (e) { return def; } };
@@ -260,6 +263,14 @@
   function fila(e) {
     const img = `<img src="/portada/b/${e.id}/img?actual=1&mini=1" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'sin-img'}))">`;
     const datos = [e.anio, e.n ? e.n + ' pistas' : '', e.min ? e.min + ' min' : '', e.n_discos > 1 ? e.n_discos + ' discos' : ''].filter(Boolean).join(' · ');
+    // Revisar a mano: el disco que encontró la sugerencia, o la búsqueda por artista y título
+    const dc = (e.fuentes || []).find(f => f.fuente === 'discogs' && f.enlace);
+    const qDc = encodeURIComponent(`${e.artista} ${e.album}`);
+    const urlDc = dc ? dc.enlace : `https://www.discogs.com/search/?q=${qDc}&type=master`;
+    const urlMb = e.mb_grupo ? `https://musicbrainz.org/release-group/${encodeURIComponent(e.mb_grupo)}`
+      : `https://musicbrainz.org/search?type=release_group&method=advanced&query=${encodeURIComponent(`releasegroup:"${e.album.replace(/"/g, ' ')}" AND artist:"${e.artista.replace(/"/g, ' ')}"`)}`;
+    const ext = `<span class="t-ext"><a href="${esc(urlDc)}" target="_blank" rel="noopener" title="${dc ? 'El disco que encontró Discogs' : 'Buscar en Discogs'}">Discogs ↗</a>
+      <a href="${esc(urlMb)}" target="_blank" rel="noopener" title="${e.mb_grupo ? 'El grupo de MusicBrainz' : 'Buscar en MusicBrainz'}">MusicBrainz ↗</a></span>`;
     let sug;
     if (e.estado === 'confirmado') {
       sug = `<span class="chip c-confirmado">✓ ${NOMBRE[e.tipo]}</span>
@@ -278,7 +289,7 @@
         title="${t === e.tipo ? 'Confirmado' : !e.tipo && t === e.sugerido ? 'Confirmar la sugerencia' : t === e.sugerido ? '' : 'Corregir: se escribe RELEASETYPE en los archivos'}">${NOMBRE[t]}</button>`).join('');
     return `<div class="t-ed ${e.estado}" data-clave="${esc(e.clave)}">${img}
       <div><div class="tit"><a href="/biblioteca/album/${e.id}" target="_blank" rel="noopener">${esc(e.album)}</a></div>
-        <div class="s">${esc(datos)}</div>
+        <div class="s">${esc(datos)}${ext}</div>
         <div class="t-sug">${sug}</div>${fuentes}
         <div class="t-btns">${btns}</div></div></div>`;
   }

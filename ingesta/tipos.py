@@ -20,7 +20,9 @@ Fuentes de la sugerencia, de más a menos confiable:
   mb_id        el ID de MusicBrainz de los tags (grupo o edición): el tipo exacto
   etiqueta     RELEASETYPE (o «MusicBrainz Album Type») del archivo
   mb_busqueda  MusicBrainz por artista y título; «exacta» si coincide también la cantidad de pistas
-  tidal        solo si MusicBrainz no encontró nada (Tidal distingue EP/sencillo de álbum, no un en vivo)
+  discogs      si con lo anterior no es segura: su formato dice Album / EP / Single / Compilation (no marca los en
+               vivo); necesita DISCOGS_TOKEN en el .env (el mismo de la numeración de pistas)
+  tidal        solo si MusicBrainz y Discogs no encontraron nada (distingue EP/sencillo de álbum, no un en vivo)
   nombre       pistas del título («Live», «Greatest Hits», «(EP)», «Soundtrack»…)
   duracion     pocas pistas y poco largo → EP; largo de álbum → no es EP
   varios       álbum de Various Artists → Otros
@@ -195,7 +197,7 @@ def _estado_edicion(e, filas):
         fuentes = []
     return {'tipo': confirmado, 'sugerido': base.get('sugerido'), 'certeza': base.get('certeza'),
             'fuentes': fuentes, 'a_mano': any(f.get('a_mano') for f in fs),
-            'firma_guardada': base.get('firma'), 'sugerido_en': base.get('sugerido_en'),
+            'firma_guardada': base.get('firma'), 'sugerido_en': base.get('sugerido_en'), 'mb_grupo': base.get('mb_grupo'),
             'completo': len(fs) == len(e['rutas'])}
 
 
@@ -450,6 +452,87 @@ def _tidal(t, artista, titulo, n):
     return None
 
 
+def _discogs():
+    """Cliente de Discogs de la numeración (caché y una consulta por segundo), o None sin DISCOGS_TOKEN."""
+    try:
+        from . import numeracion
+        if not numeracion.token_discogs():
+            return None
+        return numeracion.Discogs(_ruta_cache())
+    except Exception as ex:  # noqa: BLE001
+        log.info('Tipos · sin Discogs: %s', ex)
+        return None
+
+
+def _ruta_cache():
+    try:
+        from . import vigilante
+        return vigilante.cliente_mb.ruta_cache
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _tipo_discogs(r):
+    """Resultado de búsqueda de Discogs → ('otros' | 'ep' | '~ep' | None, formato legible)."""
+    desc = [str(x) for x in r.get('format') or []]
+    for f in r.get('formats') or []:
+        desc += [f.get('name') or ''] + list(f.get('descriptions') or [])
+    d = {x.strip().lower() for x in desc if x}
+    if 'unofficial release' in d:
+        return None, ''
+    legible = ', '.join(dict.fromkeys(x for x in desc if x))[:60]
+    if 'compilation' in d:
+        return 'otros', legible
+    if d & {'ep', 'single', 'maxi-single', 'mini-album'}:
+        return 'ep', legible
+    if d & {'album', 'lp'}:
+        return '~ep', legible
+    return None, legible
+
+
+def _dc_buscar(dc, artista, titulo):
+    objetivo, art = _norm_album(titulo), _compacto(artista)
+    es_varios = _norm(artista) in analisis._ALIAS_VARIOS
+    for tipo_busqueda in ('master', 'release'):
+        res = (dc._get('database/search', type=tipo_busqueda, per_page=15,
+                       artist='Various' if es_varios else artista, release_title=titulo) or {}).get('results') or []
+        cands = []
+        for r in res:
+            completo = r.get('title') or ''
+            a, _, t = completo.partition(' - ')
+            if not t:
+                continue
+            a = re.sub(r'\s*\(\d+\)$', '', a.strip())
+            if not (es_varios and _compacto(a) in ('various', 'variousartists')) and _compacto(a) != art:
+                continue
+            if not _parecidos(_norm_album(t), objetivo):
+                continue
+            tipo, legible = _tipo_discogs(r)
+            if tipo:
+                cands.append({'tipo': tipo, 'legible': legible, 'titulo': t.strip(), 'anio': r.get('year'),
+                              'enlace': 'https://www.discogs.com' + r['uri'] if str(r.get('uri', '')).startswith('/')
+                              else None})
+        if cands:
+            return cands
+    return []
+
+
+def _discogs_voto(dc, e):
+    cands = _dc_buscar(dc, e['artista'], e['album'])
+    if not cands:
+        return None
+    tipos = {c['tipo'] for c in cands}
+    c = cands[0]
+    base = {'fuente': 'discogs', 'fuerza': 1, 'enlace': c['enlace']}
+    if len(tipos) > 1:                       # álbum y sencillo con el mismo nombre: Discogs no tiene las pistas
+        return dict(base, tipo=None, fuerza=0, detalle='Discogs tiene ese título como ' +
+                    ' y '.join(sorted({'Album' if t == '~ep' else NOMBRES[t] for t in tipos})) + ' (no decide)')
+    detalle = f'Discogs: «{c["titulo"]}» · {c["legible"]}' + (f' · {c["anio"]}' if c.get('anio') else '')
+    if c['tipo'] == '~ep':
+        detalle += ' (no marca si es en vivo)'
+    return dict(base, tipo=c['tipo'], detalle=detalle)
+
+
 def _pistas(e):
     """Pistas del nombre, de la duración y de Various Artists (nunca bastan solas)."""
     votos = []
@@ -474,7 +557,8 @@ def _pistas(e):
     return votos
 
 
-_ORDEN_FUENTE = {'mb_id': 0, 'etiqueta': 1, 'mb_busqueda': 2, 'tidal': 3, 'nombre': 4, 'varios': 5, 'duracion': 6}
+_ORDEN_FUENTE = {'mb_id': 0, 'etiqueta': 1, 'mb_busqueda': 2, 'discogs': 3, 'tidal': 4, 'nombre': 5, 'varios': 6,
+                 'duracion': 7}
 
 
 def _coincide(voto, tipo):
@@ -498,11 +582,14 @@ def decidir(votos):
         otros = [v for v in votos if v is not v0 and v.get('tipo') and v['fuente'] != v0['fuente']]
         return sugerido, ('segura' if otros else 'probable')
     if v0['fuerza'] == 1:
-        return sugerido, 'probable'
+        # dos fuentes distintas (MusicBrainz por título, Discogs, Tidal) que dicen lo mismo, sin nada en contra
+        otros = [v for v in votos if v is not v0 and v.get('tipo') == sugerido and v['fuerza'] >= 1
+                 and v['fuente'] != v0['fuente']]
+        return sugerido, ('segura' if otros else 'probable')
     return sugerido, 'revisar'                           # solo pistas del nombre o la duración
 
 
-def sugerir(e, etiquetas, cliente):
+def sugerir(e, etiquetas, cliente, discogs=None):
     """Sugerencia para una edición → {'sugerido', 'certeza', 'fuentes', 'mb_grupo'}. Lanza edicion.SinRed."""
     votos = []
     rt = etiquetas.get('releasetype')
@@ -521,6 +608,15 @@ def sugerir(e, etiquetas, cliente):
                 votos.append(mb)
     votos += _pistas(e)
     sugerido, certeza = decidir(votos)
+    if discogs and certeza != 'segura':
+        try:
+            dv = _discogs_voto(discogs, e)
+        except Exception as ex:  # noqa: BLE001  (FalloFuente: token rechazado, Discogs caído…)
+            log.info('Tipos · Discogs: %s', ex)
+            dv = None
+        if dv:
+            votos.append(dv)
+            sugerido, certeza = decidir(votos)
     grupo = next((v.get('grupo') for v in votos if v.get('grupo')), None) or etiquetas.get('mb_grupo')
     votos.sort(key=lambda v: (-v['fuerza'], _ORDEN_FUENTE.get(v['fuente'], 9)))
     return {'sugerido': sugerido, 'certeza': certeza, 'fuentes': votos, 'mb_grupo': grupo}
@@ -549,7 +645,8 @@ def _cliente_tidal():
 
 
 def _con_mb(res):
-    return any(f['fuente'] in ('mb_id', 'mb_busqueda') for f in res['fuentes'])
+    """¿Alguna fuente en línea encontró el álbum? (si no, se prueba Tidal)"""
+    return any(f['fuente'] in ('mb_id', 'mb_busqueda', 'discogs') for f in res['fuentes'])
 
 
 # ─────────────────────────── rutas que cambian ───────────────────────────
@@ -701,6 +798,7 @@ def _estado_ui(est, e):
 def vista_edicion(con, e, filas=None):
     est = _estado_edicion(e, filas if filas is not None else filas_de(con, e['rutas']))
     return {'clave': e['clave'], 'id': e['ids'][0], 'ids': e['ids'], 'album': e['album'], 'anio': e['anio'],
+            'artista': e['artista'], 'mb_grupo': est['mb_grupo'],
             'n': e['n'], 'min': round((e['dur'] or 0) / 60), 'n_discos': e['n_discos'],
             'tipo': est['tipo'], 'sugerido': est['sugerido'], 'certeza': est['certeza'], 'fuentes': est['fuentes'],
             'a_mano': est['a_mano'], 'estado': _estado_ui(est, e)}
@@ -825,6 +923,7 @@ class Pasada:
 
     def _correr(self, db, cliente):
         tidal = None
+        dc = _discogs() if cliente is not None else None
         try:
             con = _con(db)
             try:
@@ -869,7 +968,7 @@ class Pasada:
                         self.d['actual'] = f'{e["artista"]} — {e["album"]}'
                         self.d['artista_actual'] = e['artist_id']
                     try:
-                        res = sugerir(e, leer_etiquetas(_primer_audio(con, e['ids'])), cliente)
+                        res = sugerir(e, leer_etiquetas(_primer_audio(con, e['ids'])), cliente, dc)
                     except edicion.SinRed:
                         raise
                     except Exception as ex:  # noqa: BLE001
@@ -941,7 +1040,8 @@ def sugerir_carpeta(db, cliente, carpeta):
             est = _estado_edicion(e, filas_de(con, e['rutas']))
             if est['tipo']:
                 return
-            res = sugerir(e, leer_etiquetas(_primer_audio(con, e['ids'])), cliente)
+            res = sugerir(e, leer_etiquetas(_primer_audio(con, e['ids'])), cliente,
+                          _discogs() if cliente is not None else None)
             if not _con_mb(res):
                 t = _cliente_tidal()
                 if t:
