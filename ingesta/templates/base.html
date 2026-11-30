@@ -6,7 +6,7 @@
 <meta name="csrf" content="{{ csrf }}">
 <meta name="theme-color" content="#000000">
 <title>{% block titulo %}Ingesta{% endblock %} · Orbyte</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='ingesta.css') }}?v=20261126">
+<link rel="stylesheet" href="{{ url_for('static', filename='ingesta.css') }}?v=20261130">
 </head>
 <body>
 <header class="cab">
@@ -17,6 +17,7 @@
       <a href="{{ url_for('recientes_pagina') }}" class="{{ 'activo' if pagina == 'recientes' }}">Recientes</a>
       <a href="{{ url_for('biblioteca_pagina') }}" class="{{ 'activo' if pagina == 'biblioteca' }}">Biblioteca</a>
       <a href="{{ url_for('artistas_pagina') }}" class="{{ 'activo' if pagina == 'artistas' }}">Artistas</a>
+      <a href="{{ url_for('tipos_pagina') }}" class="{{ 'activo' if pagina == 'tipos' }}">Tipos</a>
       <a href="{{ url_for('fantasmas_pagina') }}" class="{{ 'activo' if pagina == 'fantasmas' }}">Fantasmas</a>
       <a href="{{ url_for('repetidos_pagina') }}" class="{{ 'activo' if pagina == 'repetidos' }}">Repetidos</a>
       <a href="{{ url_for('salud_pagina') }}" class="{{ 'activo' if pagina == 'salud' }}">Salud</a>

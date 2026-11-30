@@ -25,7 +25,7 @@
   <div class="artist-header-meta">
     <span class="ar-stat"><span class="ar-stat-val">{{ total_tracks }}</span> pistas</span>
     <span class="ar-sep">·</span>
-    <span class="ar-stat"><span class="ar-stat-val">{{ albums|length }}</span> álbumes</span>
+    <span class="ar-stat"><span class="ar-stat-val">{{ total_albums if total_albums is defined else albums|length }}</span> álbumes</span>
     {% if artist.lastfm_listeners %}
     <span class="ar-sep">·</span>
     <span class="ar-stat">
@@ -68,8 +68,18 @@
     <label class="vx-switch" title="Una sola carta por álbum con todas sus versiones"><input type="checkbox" id="vx-agrupar" checked> Agrupar versiones</label>
   </div>
   {% endif %}
+  {% if tipos %}
+  <nav class="ar-tipos" aria-label="Tipo de álbum">
+    <a href="/artist/{{ artist.id }}" class="ar-tipo{% if not tipo_filtro %} activo{% endif %}">Todo <b>{{ total_albums }}</b></a>
+    {% for t in tipos %}
+    <a href="/artist/{{ artist.id }}?tipo={{ t.tipo }}" class="ar-tipo{% if tipo_filtro == t.tipo %} activo{% endif %}{% if t.tipo == 'sin' %} ar-tipo-sin{% endif %}">{{ t.nombre }} <b>{{ t.n }}</b></a>
+    {% endfor %}
+  </nav>
+  {% endif %}
+  {% for sec in secciones %}
+  {% if sec.nombre %}<h2 class="ar-seccion{% if sec.tipo == 'sin' %} ar-seccion-sin{% endif %}">{{ sec.nombre }}</h2>{% endif %}
   <div class="album-grid">
-    {% for album in albums %}
+    {% for album in sec.albums %}
     {% set vx = album.n_versiones and album.n_versiones > 1 %}
     {% set frente = vx and album.version_frente %}
     <div class="album-card{% if frente %} vx-stack{% elif vx %} vx-oculta{% endif %}">
@@ -106,6 +116,8 @@
     </div>
     {% endfor %}
   </div>
+  {% endfor %}
+  {% if tipo_filtro and not albums %}<p class="ar-tipo-vacio">No hay álbumes de este tipo.</p>{% endif %}
 </div>
 
 <!-- ── Tab: Populares — top tracks del artista, reproducibles ──────────────── -->
@@ -193,6 +205,20 @@
 .artist-genre-pills { display:flex; align-items:center; justify-content:center; flex-wrap:wrap; gap:0.35rem; margin-bottom:0.7rem; }
 
 /* ── Tabs: General / Populares / Similares ──────────────────────────────── */
+/* Tipos de álbum (30-11-2026): chips y secciones de la pestaña General */
+.ar-tipos { display:flex; flex-wrap:wrap; gap:0.45rem; margin:0 0 1.1rem; }
+.ar-tipo { border:1px solid var(--border-light); border-radius:999px; padding:0.32rem 0.85rem; font-size:0.8rem; font-weight:600;
+           color:var(--text-secondary); text-decoration:none; transition:all 0.15s; white-space:nowrap; }
+.ar-tipo b { color:var(--text-primary); font-weight:600; margin-left:0.2rem; }
+.ar-tipo:hover { border-color:var(--border-gold); color:var(--accent-bright); }
+.ar-tipo.activo { border-color:var(--accent); color:var(--accent-bright); background:var(--accent-dim); }
+.ar-tipo.activo b { color:var(--accent-bright); }
+.ar-tipo-sin { border-style:dashed; }
+.ar-seccion { font-family:'Orbitron',var(--font-sans,system-ui),sans-serif; font-size:0.78rem; font-weight:600; letter-spacing:0.16em;
+              text-transform:uppercase; color:var(--accent); margin:1.6rem 0 0.8rem; }
+.ar-tipos + .ar-seccion { margin-top:0.4rem; }
+.ar-seccion-sin { color:var(--text-secondary); }
+.ar-tipo-vacio { color:var(--text-secondary); padding:1rem 0; }
 .artist-tabs { display:flex; align-items:center; justify-content:center; gap:0.5rem; margin-bottom:1.5rem; }
 .artist-tab-btn {
   background:var(--bg-card); border:1px solid var(--border-gold); color:rgba(200,146,10,0.6);

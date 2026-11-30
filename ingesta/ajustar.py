@@ -15,6 +15,7 @@ import sqlite3
 
 from . import analisis, dsd, procesar
 from . import generos as generos_mod
+from . import tipos as tipos_mod
 
 CALIDAD_RE = re.compile(r'\s*\[([^\]]+)\]\s*$')
 
@@ -340,6 +341,7 @@ def mover_carpeta(con, ruta, nueva):
             np_ = nueva + ap[n:] if ap == ruta or ap.startswith(ruta + os.sep) else ap
             nc = nueva + cp[n:] if cp and cp.startswith(ruta + os.sep) else cp
             con.execute('UPDATE albums SET path=?, cover_path=? WHERE id=?', (np_, nc, alid))
+        tipos_mod.mover_rutas(con, ruta, nueva)       # el tipo confirmado sigue a la carpeta
 
 
 def aplicar(ruta, cambios, aj, reg):

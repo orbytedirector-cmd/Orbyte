@@ -31,6 +31,7 @@ class Procesador(threading.Thread):
         self.despertar = threading.Event()
         self.actual = None
         self.al_respaldo = None         # f(pista, respaldo): un original de Sanear viajó con el álbum (Salud lo anota)
+        self.al_completar = None        # f(carpeta): el álbum quedó en Orbyte (servicio sugiere su tipo, 30-11-2026)
 
     def ya(self):
         self.despertar.set()
@@ -422,6 +423,11 @@ class Procesador(threading.Thread):
         self.almacen.actualizar(aid, estado='completado' if ok else 'error_metadata', progreso=None,
                                 resultado=resultado, terminado=time.time(),
                                 **({'cambios': json.dumps(cam, ensure_ascii=False)} if limpiar else {}))
+        if ok and self.al_completar:
+            try:
+                self.al_completar(a['ubicado_en'] or a['ruta'])
+            except Exception:  # noqa: BLE001
+                log.warning('Tipo del álbum %s:\n%s', aid, traceback.format_exc())
         if ok and rep.get('reemplazar') and not cam.get('reemplazo_hecho'):
             self._reemplazar(aid, a, rep, aj, reg)
         elif not ok and rep.get('reemplazar') and not cam.get('reemplazo_hecho'):

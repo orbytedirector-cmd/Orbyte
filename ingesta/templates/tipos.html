@@ -1,0 +1,274 @@
+{% extends 'base.html' %}
+{% block titulo %}Tipos de álbum{% endblock %}
+{% block contenido %}
+<div class="barra"><div>
+  <h1 class="titulo">Tipos de álbum</h1>
+  <div class="sub">Studio, Live, EP + Singles u Otros para cada álbum. La búsqueda solo sugiere (con MusicBrainz, las etiquetas de los archivos, el nombre y la duración); en Orbyte cuenta únicamente lo que confirmes aquí. Si eliges otro tipo que el sugerido, se escribe RELEASETYPE en los archivos.</div>
+</div></div>
+
+<section class="panel" id="t-estado"><div class="tenue">Cargando…</div></section>
+
+<div class="t-cols">
+  <aside class="t-izq">
+    <div class="campo"><input type="search" class="campo-buscar" id="t-q" placeholder="Buscar artista…" aria-label="Buscar artista"></div>
+    <div class="filtros t-filtros" id="t-filtros"></div>
+    <div class="t-artistas" id="t-artistas"></div>
+  </aside>
+  <section class="t-der" id="t-der">
+    <div class="panel tenue">Elige un artista para revisar sus álbumes.</div>
+  </section>
+</div>
+
+<style>
+  .t-cols { display: grid; grid-template-columns: minmax(230px, 300px) minmax(0, 1fr); gap: 1rem; margin-top: 1rem; align-items: start; }
+  .t-izq { position: sticky; top: .8rem; display: flex; flex-direction: column; gap: .6rem; max-height: calc(100vh - 1.6rem); }
+  .t-filtros { margin: 0; }
+  .t-filtros .filtro { font-size: .78rem; padding: .28rem .65rem; }
+  .t-artistas { overflow: auto; border: 1px solid var(--borde); border-radius: var(--radio); background: var(--card); min-height: 8rem; }
+  .t-art { display: flex; justify-content: space-between; align-items: center; gap: .5rem; width: 100%; padding: .5rem .75rem;
+           background: none; border: 0; border-bottom: 1px solid var(--borde); text-align: left; cursor: pointer; }
+  .t-art:hover { background: var(--elev); }
+  .t-art.activo { background: var(--oro-tenue); }
+  .t-art .nom { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; }
+  .t-art .cnt { font-size: .74rem; color: var(--texto-3); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .t-art .cnt .w { color: var(--error); margin-left: .35rem; }
+  .t-art.listo .nom { color: var(--texto-2); }
+  .t-cab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .6rem; align-items: center; margin-bottom: .8rem; }
+  .t-cab h2 { font-family: 'Orbitron', system-ui, sans-serif; font-size: 1.05rem; letter-spacing: .04em; }
+  .t-cab .acc { display: flex; flex-wrap: wrap; gap: .4rem; }
+  .t-lista { display: flex; flex-direction: column; gap: .55rem; }
+  .t-ed { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: .8rem; padding: .7rem; background: var(--card);
+          border: 1px solid var(--borde); border-radius: var(--radio); }
+  .t-ed.revisar { border-color: rgba(255, 77, 106, .45); }
+  .t-ed.confirmado { opacity: .78; }
+  .t-ed img, .t-ed .sin-img { width: 72px; height: 72px; border-radius: 6px; object-fit: cover; background: var(--elev); }
+  .t-ed .tit { font-weight: 600; overflow-wrap: anywhere; }
+  .t-ed .tit a:hover { color: var(--oro-claro); }
+  .t-ed .s { color: var(--texto-2); font-size: .8rem; margin-top: .1rem; }
+  .t-sug { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-top: .4rem; font-size: .84rem; }
+  .c-segura { color: var(--ok); border-color: rgba(61, 220, 132, .4); }
+  .c-probable { color: var(--oro-claro); border-color: var(--borde-oro); }
+  .c-revisar { color: var(--error); border-color: rgba(255, 77, 106, .45); }
+  .c-confirmado { color: var(--oro-claro); border-color: var(--oro); background: var(--oro-tenue); }
+  .t-btns { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .55rem; align-items: center; }
+  .t-btn { padding: .32rem .75rem; border-radius: 999px; border: 1px solid var(--borde-2); background: none; color: var(--texto-2);
+           cursor: pointer; font-size: .8rem; font-weight: 500; }
+  .t-btn:hover { border-color: var(--borde-oro); color: var(--oro-claro); }
+  .t-btn.sug { border: 1px dashed var(--oro); color: var(--oro-claro); }
+  .t-btn.conf { border-color: var(--oro); background: var(--oro); color: #000; font-weight: 600; }
+  .t-btn[disabled] { opacity: .5; cursor: default; }
+  .t-link { background: none; border: 0; color: var(--texto-3); cursor: pointer; font-size: .78rem; text-decoration: underline; }
+  .t-link:hover { color: var(--oro-claro); }
+  .t-ed details { margin-top: .35rem; }
+  .t-ed summary { cursor: pointer; color: var(--texto-3); font-size: .78rem; list-style: none; }
+  .t-ed summary::-webkit-details-marker { display: none; }
+  .t-ed summary::before { content: '▸ '; }
+  .t-ed details[open] summary::before { content: '▾ '; }
+  .t-fuentes { margin: .3rem 0 0 .2rem; display: flex; flex-direction: column; gap: .15rem; font-size: .78rem; color: var(--texto-2); }
+  .t-fuentes .no { color: var(--error); }
+  .t-mini { display: flex; gap: .35rem; flex-wrap: wrap; margin-bottom: .7rem; }
+  .t-mini .filtro { font-size: .76rem; padding: .25rem .6rem; }
+  .t-sig { margin-top: 1rem; display: flex; justify-content: flex-end; }
+  @media (max-width: 820px) {
+    .t-cols { grid-template-columns: minmax(0, 1fr); }
+    .t-izq { position: static; max-height: none; }
+    .t-artistas { max-height: 16rem; }
+  }
+</style>
+{% endblock %}
+{% block js %}
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const NOMBRE = {studio: 'Studio', live: 'Live', ep: 'EP + Singles', otros: 'Otros'};
+  const TIPOS = ['studio', 'live', 'ep', 'otros'];
+  const CERTEZA = {segura: 'Segura', probable: 'Probable', revisar: '⚠ Revisar', sin_sugerencia: 'Sin sugerencia', confirmado: 'Confirmado'};
+  const FUENTE = {mb_id: 'MusicBrainz (ID)', etiqueta: 'Etiqueta', mb_busqueda: 'MusicBrainz', tidal: 'Tidal', nombre: 'Nombre',
+                  varios: 'Varios artistas', duracion: 'Duración', error: 'Error'};
+  const FILTROS = [['pendientes', 'Con pendientes'], ['revisar', '⚠ Con dudosos'], ['seguras', 'Con seguras'], ['listos', 'Completos'], ['todos', 'Todos']];
+  const leer = (k, def) => { try { return localStorage.getItem(k) || def; } catch (e) { return def; } };
+  const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } };
+  let d = null, filtro = leer('tipos.filtro', 'pendientes'), texto = '', actual = {{ artista or 'null' }}, art = null,
+      vista = leer('tipos.vista', 'todos'), sondeo = null, ocupado = false;
+
+  function cargar() {
+    return fetch('/api/tipos').then(r => r.json()).then(x => {
+      if (x.error) { $('t-estado').innerHTML = `<span class="mal">${esc(x.error)}</span>`; return; }
+      const corria = d && d.pasada && d.pasada.corriendo;
+      d = x;
+      pintarEstado(); pintarFiltros(); pintarArtistas();
+      clearTimeout(sondeo);
+      if (d.pasada.corriendo) sondeo = setTimeout(cargar, 4000);
+      if (actual && (!art || (corria && !d.pasada.corriendo))) abrir(actual, false);
+    });
+  }
+
+  // ------------------------------------------------------------ estado general
+  function pintarEstado() {
+    const p = d.pasada, t = d.total, el = $('t-estado');
+    const pend = t.ediciones - t.confirmado;
+    const chips = `<div class="t-sug" style="margin-top:.5rem">
+        <span class="chip c-confirmado">${t.confirmado} de ${t.ediciones} confirmados</span>
+        <span class="chip c-revisar">${t.revisar} por revisar</span>
+        <span class="chip c-segura">${t.segura} seguras</span>
+        <span class="chip c-probable">${t.probable} probables</span>
+        ${t.sin_sugerencia ? `<span class="chip">${t.sin_sugerencia} sin sugerencia</span>` : ''}</div>`;
+    if (p.corriendo) {
+      const pct = p.total ? Math.round(100 * p.hechos / p.total) : 0;
+      const min = Math.max(1, Math.round((p.total - p.hechos) * 1.2 / 60));
+      el.innerHTML = `<div class="p-fila"><div class="p-txt"><b>Buscando sugerencias${p.artista ? ' de este artista' : ''}</b>
+        <span class="tenue">${p.total ? p.hechos + ' de ' + p.total + ' · quedan ~' + min + ' min' : 'Preparando…'}${p.actual ? ' · ' + esc(p.actual) : ''}</span>
+        <div class="d-barra" style="margin-top:.5rem"><div style="width:${pct}%"></div></div>
+        <div class="muy-tenue t-nota" style="margin-top:.35rem">Puedes ir confirmando los artistas que ya tienen sugerencias mientras sigue.</div></div>
+        <button class="btn" id="t-detener">Detener</button></div>${chips}`;
+      $('t-detener').onclick = () => post('/api/tipos/detener').then(cargar);
+      return;
+    }
+    let nota = '';
+    if (p.estado === 'error') nota = `<div class="mal t-nota" style="margin-top:.35rem">${esc(p.error)}</div>`;
+    else if (p.estado === 'detenido' || p.estado === 'interrumpido') nota = `<div class="tenue t-nota" style="margin-top:.35rem">La búsqueda quedó a medias (${p.hechos} de ${p.total}); «Buscar sugerencias» sigue con lo que falta.</div>`;
+    else if (p.estado === 'listo' && p.recuperadas) nota = `<div class="tenue t-nota" style="margin-top:.35rem">${p.recuperadas} álbum(es) cambiaron de carpeta y conservaron su tipo.</div>`;
+    const faltan = t.sin_sugerencia;
+    el.innerHTML = `<div class="p-fila"><div class="p-txt"><b>${pend ? pend + ' álbumes por confirmar' : 'Todo confirmado'}</b>
+        <span class="tenue">${faltan ? faltan + ' sin sugerencia todavía (MusicBrainz: ~' + Math.max(1, Math.round(faltan * 1.2 / 60)) + ' min)' : 'Todos tienen sugerencia'}</span>${nota}</div>
+        <button class="btn oro" id="t-buscar" ${faltan ? '' : 'disabled'}>Buscar sugerencias</button></div>${chips}`;
+    $('t-buscar').onclick = () => post('/api/tipos/buscar', {}).then(r => { if (!r.ok) toast('No se pudo', r.error); cargar(); });
+  }
+
+  // ------------------------------------------------------------ artistas
+  const pend = a => a.ediciones - a.confirmado;
+  const pasaFiltro = a => filtro === 'todos' ? true : filtro === 'listos' ? !pend(a)
+    : filtro === 'revisar' ? a.revisar > 0 : filtro === 'seguras' ? a.segura > 0 : pend(a) > 0;
+  function pintarFiltros() {
+    const n = k => d.artistas.filter(a => k === 'todos' || (k === 'listos' ? !pend(a) : k === 'revisar' ? a.revisar
+      : k === 'seguras' ? a.segura : pend(a))).length;
+    $('t-filtros').innerHTML = FILTROS.map(([k, t]) => `<button class="filtro ${k === filtro ? 'activo' : ''}" data-f="${k}">${t}<b>${n(k)}</b></button>`).join('');
+    $('t-filtros').querySelectorAll('.filtro').forEach(b => b.onclick = () => { filtro = b.dataset.f; guardar('tipos.filtro', filtro); pintarFiltros(); pintarArtistas(); });
+  }
+  function pintarArtistas() {
+    const el = $('t-artistas'), top = el.scrollTop;
+    const q = texto.trim().toLowerCase();
+    const lista = d.artistas.filter(a => pasaFiltro(a) && (!q || a.nombre.toLowerCase().includes(q)));
+    el.innerHTML = lista.slice(0, 600).map(a => `<button class="t-art ${a.id === actual ? 'activo' : ''} ${pend(a) ? '' : 'listo'}" data-id="${a.id}">
+        <span class="nom">${esc(a.nombre)}</span>
+        <span class="cnt">${a.confirmado}/${a.ediciones}${a.revisar ? `<span class="w">⚠ ${a.revisar}</span>` : ''}</span></button>`).join('')
+      + (lista.length > 600 ? `<div class="tenue t-nota" style="padding:.6rem .75rem">${lista.length - 600} más: usa el buscador</div>` : '')
+      + (!lista.length ? `<div class="tenue t-nota" style="padding:.6rem .75rem">Ningún artista con este filtro.</div>` : '');
+    el.scrollTop = top;
+    el.querySelectorAll('.t-art').forEach(b => b.onclick = () => abrir(+b.dataset.id, true));
+  }
+
+  // ------------------------------------------------------------ un artista
+  function abrir(id, subir) {
+    actual = id;
+    history.replaceState(null, '', '/tipos?artista=' + id);
+    document.querySelectorAll('.t-art').forEach(b => b.classList.toggle('activo', +b.dataset.id === id));
+    return fetch('/api/tipos/artista/' + id).then(r => r.json()).then(x => {
+      if (x.error) { toast('No se pudo', x.error); return; }
+      art = x; pintarArtista();
+      if (subir && window.innerWidth <= 820) $('t-der').scrollIntoView({behavior: 'smooth'});
+    });
+  }
+  const visibles = () => art.ediciones.filter(e => vista === 'todos' || (vista === 'pendientes' ? e.estado !== 'confirmado' : e.estado === 'confirmado'));
+  function pintarArtista() {
+    const el = $('t-der');
+    const vis = visibles();
+    const seguras = vis.filter(e => e.estado === 'segura');
+    const conf = art.ediciones.filter(e => e.estado === 'confirmado').length;
+    const corriendo = d && d.pasada && d.pasada.corriendo;
+    el.innerHTML = `<div class="t-cab"><div><h2>${esc(art.nombre || '')}</h2>
+        <div class="tenue t-nota">${conf} de ${art.ediciones.length} confirmados</div></div>
+        <div class="acc">
+          <button class="btn oro" id="t-seguras" ${seguras.length ? '' : 'disabled'}>Confirmar las seguras (${seguras.length})</button>
+          <button class="btn" id="t-rehacer" ${corriendo ? 'disabled' : ''} title="Vuelve a buscar las sugerencias de los álbumes sin confirmar">Buscar de nuevo</button>
+        </div></div>
+      <div class="t-mini">${[['todos', 'Todos'], ['pendientes', 'Por confirmar'], ['confirmados', 'Confirmados']].map(([k, t]) =>
+        `<button class="filtro ${k === vista ? 'activo' : ''}" data-v="${k}">${t}</button>`).join('')}</div>
+      <div class="t-lista">${vis.map(fila).join('') || '<div class="panel tenue">Nada en esta vista.</div>'}</div>
+      <div class="t-sig"><button class="btn" id="t-sig">Siguiente artista con pendientes →</button></div>`;
+    el.querySelectorAll('.t-mini .filtro').forEach(b => b.onclick = () => { vista = b.dataset.v; guardar('tipos.vista', vista); pintarArtista(); });
+    el.querySelectorAll('.t-btn').forEach(b => b.onclick = () => elegir(b.closest('.t-ed').dataset.clave, b.dataset.t, b));
+    el.querySelectorAll('[data-deshacer]').forEach(b => b.onclick = () => deshacer(b.closest('.t-ed').dataset.clave));
+    $('t-seguras').onclick = () => {
+      $('t-seguras').disabled = true;
+      post('/api/tipos/seguras', {artista: art.id, claves: seguras.map(e => e.clave)}).then(r => {
+        if (!r.ok) toast('No se pudo', r.error); else toast('Listo', r.confirmadas + ' confirmados');
+        refrescar();
+      });
+    };
+    $('t-rehacer').onclick = () => post('/api/tipos/buscar', {artista: art.id, rehacer: true}).then(r => {
+      if (!r.ok) toast('No se pudo', r.error); cargar();
+    });
+    $('t-sig').onclick = siguiente;
+  }
+  function fila(e) {
+    const img = `<img src="/portada/b/${e.id}/img?actual=1&mini=1" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'sin-img'}))">`;
+    const datos = [e.anio, e.n ? e.n + ' pistas' : '', e.min ? e.min + ' min' : '', e.n_discos > 1 ? e.n_discos + ' discos' : ''].filter(Boolean).join(' · ');
+    let sug;
+    if (e.estado === 'confirmado') {
+      sug = `<span class="chip c-confirmado">✓ ${NOMBRE[e.tipo]}</span>
+        ${e.sugerido && e.sugerido !== e.tipo ? `<span class="tenue t-nota">sugerido: ${NOMBRE[e.sugerido]}</span>` : ''}
+        ${e.a_mano ? '<span class="muy-tenue t-nota">RELEASETYPE escrito en los archivos</span>' : ''}
+        <button class="t-link" data-deshacer>Deshacer</button>`;
+    } else if (e.estado === 'sin_sugerencia') {
+      sug = `<span class="chip">Sin sugerencia</span><span class="tenue t-nota">${e.sugerido ? 'el álbum cambió desde la última búsqueda' : 'todavía no se busca'}</span>`;
+    } else {
+      sug = `<span class="chip c-${e.estado}">${CERTEZA[e.estado]}</span>` +
+        (e.sugerido ? `<span>Sugerido: <b>${NOMBRE[e.sugerido]}</b></span>` : '<span class="tenue">Sin pistas suficientes: elige tú</span>');
+    }
+    const fuentes = (e.fuentes || []).length ? `<details><summary>¿Por qué?</summary><div class="t-fuentes">${e.fuentes.map(f =>
+        `<div class="${f.tipo && e.sugerido && f.tipo !== e.sugerido && !(f.tipo === '~ep' && e.sugerido !== 'ep') ? 'no' : ''}">· ${esc(f.detalle)}</div>`).join('')}</div></details>` : '';
+    const btns = TIPOS.map(t => `<button class="t-btn ${t === e.tipo ? 'conf' : ''} ${!e.tipo && t === e.sugerido ? 'sug' : ''}" data-t="${t}"
+        title="${t === e.tipo ? 'Confirmado' : !e.tipo && t === e.sugerido ? 'Confirmar la sugerencia' : t === e.sugerido ? '' : 'Corregir: se escribe RELEASETYPE en los archivos'}">${NOMBRE[t]}</button>`).join('');
+    return `<div class="t-ed ${e.estado}" data-clave="${esc(e.clave)}">${img}
+      <div><div class="tit"><a href="/biblioteca/album/${e.id}" target="_blank" rel="noopener">${esc(e.album)}</a></div>
+        <div class="s">${esc(datos)}</div>
+        <div class="t-sug">${sug}</div>${fuentes}
+        <div class="t-btns">${btns}</div></div></div>`;
+  }
+  function elegir(clave, tipo, b) {
+    const e = art.ediciones.find(x => x.clave === clave);
+    if (!e || ocupado || e.tipo === tipo) return;
+    const corrige = tipo !== e.sugerido || e.a_mano;
+    ocupado = true;
+    b.closest('.t-btns').querySelectorAll('.t-btn').forEach(x => x.disabled = true);
+    if (corrige) b.textContent = 'Escribiendo…';
+    post('/api/tipos/confirmar', {clave, tipo}).then(r => {
+      ocupado = false;
+      if (!r.ok) { toast('No se pudo', r.error); pintarArtista(); return; }
+      if (r.errores && r.errores.length) toast('Algunos archivos no se pudieron escribir', r.errores.join(' · '));
+      Object.assign(e, r.edicion);
+      pintarArtista(); contar();
+    }).catch(() => { ocupado = false; pintarArtista(); });
+  }
+  function deshacer(clave) {
+    const e = art.ediciones.find(x => x.clave === clave);
+    post('/api/tipos/deshacer', {clave}).then(r => {
+      if (!r.ok) { toast('No se pudo', r.error); return; }
+      Object.assign(e, r.edicion); pintarArtista(); contar();
+    });
+  }
+  function contar() {
+    // cuentas del artista en la columna, sin recargar toda la biblioteca
+    const a = d.artistas.find(x => x.id === art.id);
+    if (!a) return;
+    const antes = Object.assign({}, a);
+    ['confirmado', 'revisar', 'segura', 'probable', 'sin_sugerencia'].forEach(k => a[k] = 0);
+    art.ediciones.forEach(e => a[e.estado] = (a[e.estado] || 0) + 1);
+    ['confirmado', 'revisar', 'segura', 'probable', 'sin_sugerencia'].forEach(k => d.total[k] += a[k] - (antes[k] || 0));
+    pintarEstado(); pintarFiltros(); pintarArtistas();
+  }
+  function refrescar() { return abrir(art.id, false).then(contar); }
+  function siguiente() {
+    const lista = d.artistas.filter(a => pend(a) > 0 && (!texto || a.nombre.toLowerCase().includes(texto.trim().toLowerCase())));
+    const i = lista.findIndex(a => a.nombre.toLowerCase() > (art.nombre || '').toLowerCase());
+    const sig = lista[i >= 0 ? i : 0];
+    if (!sig || sig.id === art.id) { toast('Listo', 'No quedan artistas con pendientes'); return; }
+    abrir(sig.id, true).then(() => window.scrollTo({top: 0, behavior: 'smooth'}));
+  }
+
+  $('t-q').oninput = ev => { texto = ev.target.value; pintarArtistas(); };
+  cargar();
+})();
+</script>
+{% endblock %}
