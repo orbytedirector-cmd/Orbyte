@@ -455,46 +455,105 @@ def marcar(ruta, fid, estado):
     os.replace(tmp, ruta)
 
 
-def importar(ruta_revision, datos):
-    """Valida y guarda la revisión de Claude. → (n_items, n_extras)."""
+_CAMPOS_FILA = ('artist_id', 'artista', 'nombre', 'titulo', 'anio', 'tipo', 'escuchas_lfm', 'rel', 'rango',
+                'tus_albumes', 'tus_escuchas', 'genero', 'generos', 'puntaje', 'motivo', 'porque', 'oyentes',
+                'pistas_sueltas', 'discos')
+
+
+def _filas_de(gen):
+    """Las filas de la última generación, por id, con su grupo (album / joyita / artista)."""
+    with gen.lock:
+        d = json.loads(json.dumps(gen.d))
+    base = {}
+    for f in d['albumes']:
+        base[f['id']] = dict(f, tipo_fila='album', grupo='album')
+    for f in d['joyitas']:
+        base[f['id']] = dict(f, tipo_fila='album', grupo='joyita')
+    for f in d['artistas']:
+        base[f['id']] = dict(f, tipo_fila='artista', grupo='artista', artista=f['nombre'])
+    return base
+
+
+def _fila_limpia(fid, f):
+    if not isinstance(f, dict):
+        return None
+    out = {k: f[k] for k in _CAMPOS_FILA if k in f}
+    for k, v in list(out.items()):
+        if isinstance(v, str):
+            out[k] = v[:400]
+    tipo_fila = 'artista' if fid.startswith('ar|') else 'album'
+    grupo = f.get('grupo') if f.get('grupo') in ('album', 'joyita', 'artista') else (
+        'artista' if tipo_fila == 'artista' else ('joyita' if f.get('tipo') in ('en_vivo', 'ep') else 'album'))
+    out.update(id=fid, tipo_fila=tipo_fila, grupo=grupo)
+    if tipo_fila == 'artista':
+        out.setdefault('artista', out.get('nombre'))
+        out.setdefault('nombre', out.get('artista'))
+    if not out.get('artista') or (tipo_fila == 'album' and not out.get('titulo')):
+        return None
+    return out
+
+
+def leer_revision(ruta):
+    """La revisión acumulada: {'revisiones': [...], 'items': {id: …}, 'extras': {id: …}}. Las revisiones de cada
+    género se suman (antes la última reemplazaba a la anterior: Niko perdió la de Rock al generar Glam, 30-11-2026)."""
+    try:
+        with open(ruta) as f:
+            r = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if isinstance(r.get('items'), list):                    # formato del 29-11-2026: una sola revisión
+        r = {'revisiones': [{'importado': r.get('importado'), 'generos': r.get('generos'), 'resumen': r.get('resumen')}],
+             'items': {it['id']: it for it in r.get('items') or []},
+             'extras': {ex['id']: ex for ex in r.get('extras') or []}}
+    r.setdefault('revisiones', [])
+    r.setdefault('items', {})
+    r.setdefault('extras', {})
+    return r
+
+
+def importar(ruta_revision, datos, gen=None):
+    """Suma la revisión de Claude a lo ya revisado. Cada decisión guarda los datos de su fila (de la revisión o de
+    la última generación), así no depende del listado que esté generado en ese momento. → (n_items, n_extras)."""
     if not isinstance(datos, dict) or datos.get('formato') != FORMATO_REVISION:
         raise ValueError(f'No es una revisión de «Te falta» (falta "formato": "{FORMATO_REVISION}")')
-    items, extras = [], []
+    base = _filas_de(gen) if gen is not None else {}
+    items, extras = {}, {}
     for it in datos.get('items') or []:
-        if not isinstance(it, dict) or not str(it.get('id') or '').startswith(('al|', 'ar|')):
+        fid = str((it or {}).get('id') or '') if isinstance(it, dict) else ''
+        if not fid.startswith(('al|', 'ar|')) or it.get('decision') not in ('mantener', 'descartar'):
             continue
-        if it.get('decision') not in ('mantener', 'descartar'):
-            continue
-        items.append({'id': it['id'], 'decision': it['decision'], 'prioridad': int(it.get('prioridad') or 2),
-                      'nota': str(it.get('nota') or '')[:300]})
+        fila = _fila_limpia(fid, it.get('fila')) or _fila_limpia(fid, base.get(fid))
+        items[fid] = {'id': fid, 'decision': it['decision'], 'prioridad': int(it.get('prioridad') or 2),
+                      'nota': str(it.get('nota') or '')[:300], 'fila': fila}
     for ex in datos.get('extras') or []:
         if not isinstance(ex, dict) or ex.get('tipo') not in ('album', 'artista') or not ex.get('artista'):
             continue
         if ex['tipo'] == 'album' and not ex.get('titulo'):
             continue
         fid = id_album(ex['artista'], ex['titulo']) if ex['tipo'] == 'album' else id_artista(ex['artista'])
-        extras.append({'id': fid, 'tipo': ex['tipo'], 'artista': str(ex['artista'])[:200],
+        extras[fid] = {'id': fid, 'tipo': ex['tipo'], 'artista': str(ex['artista'])[:200],
                        'titulo': str(ex.get('titulo') or '')[:200], 'anio': str(ex.get('anio') or '')[:4] or None,
                        'subtipo': ex.get('subtipo') if ex.get('subtipo') in ('estudio', 'en_vivo', 'ep') else 'estudio',
                        'genero': str(ex.get('genero') or '')[:60] or None,
-                       'prioridad': int(ex.get('prioridad') or 2), 'nota': str(ex.get('nota') or '')[:300]})
+                       'prioridad': int(ex.get('prioridad') or 2), 'nota': str(ex.get('nota') or '')[:300]}
     if not items and not extras:
         raise ValueError('La revisión no trae decisiones')
-    guardar = {'formato': FORMATO_REVISION, 'importado': time.time(), 'generos': datos.get('generos'),
-               'resumen': str(datos.get('resumen') or '')[:2000], 'items': items, 'extras': extras}
+    r = leer_revision(ruta_revision) or {'revisiones': [], 'items': {}, 'extras': {}}
+    r['formato'] = FORMATO_REVISION
+    r['revisiones'].append({'importado': time.time(), 'generos': datos.get('generos'),
+                            'resumen': str(datos.get('resumen') or '')[:2000]})
+    for fid, it in items.items():
+        viejo = r['items'].get(fid)
+        if it['fila'] is None and viejo:
+            it['fila'] = viejo.get('fila')
+        r['items'][fid] = it
+    r['extras'].update(extras)
     tmp = ruta_revision + '.tmp'
     with open(tmp, 'w') as f:
-        json.dump(guardar, f, ensure_ascii=False)
+        json.dump(r, f, ensure_ascii=False)
     os.replace(tmp, ruta_revision)
     return len(items), len(extras)
 
-
-def leer_revision(ruta):
-    try:
-        with open(ruta) as f:
-            return json.load(f)
-    except (OSError, ValueError):
-        return None
 
 
 _cache_bib = {}
@@ -518,9 +577,9 @@ def _biblioteca_cacheada(db):
 
 
 def lista(db, gen, ruta_revision, ruta_marcas):
-    """Filas para la pantalla: revisadas (si hay revisión) o sin revisar, con su estado actual."""
-    with gen.lock:
-        d = json.loads(json.dumps(gen.d))
+    """Filas para la pantalla: todo lo revisado (de todos los géneros) y lo de la última generación que aún no tiene
+    decisión, con su estado actual."""
+    base = _filas_de(gen)
     rev = leer_revision(ruta_revision)
     marcas = leer_marcas(ruta_marcas)
     artistas = _biblioteca_cacheada(db)
@@ -532,26 +591,20 @@ def lista(db, gen, ruta_revision, ruta_marcas):
             a = por_nombre.get(_norm(f['artista']))
             if a and tienes(_norm_album(f['titulo']), a['albumes']):
                 return 'conseguido'
-        elif _norm(f['nombre'] if 'nombre' in f else f['artista']) in por_nombre:
+        elif _norm(f.get('nombre') or f['artista']) in por_nombre:
             return 'conseguido'
         return m or 'pendiente'
 
-    base = {}
-    for f in d['albumes']:
-        base[f['id']] = dict(f, tipo_fila='album', grupo='album')
-    for f in d['joyitas']:
-        base[f['id']] = dict(f, tipo_fila='album', grupo='joyita')
-    for f in d['artistas']:
-        base[f['id']] = dict(f, tipo_fila='artista', grupo='artista', artista=f['nombre'])
-
-    revisadas = []
+    revisadas, decididos = [], set()
     if rev:
-        for it in rev.get('items') or []:
-            f = base.get(it['id'])
+        for fid, it in rev['items'].items():
+            decididos.add(fid)
+            f = it.get('fila') or base.get(fid)
             if f is None or it['decision'] != 'mantener':
                 continue
             revisadas.append(dict(f, prioridad=it['prioridad'], nota=it['nota'], de_claude=False))
-        for ex in rev.get('extras') or []:
+        for ex in rev['extras'].values():
+            decididos.add(ex['id'])
             if ex['tipo'] == 'album':
                 revisadas.append({'id': ex['id'], 'tipo_fila': 'album', 'grupo': 'joyita' if ex['subtipo'] != 'estudio' else 'album',
                                   'artista': ex['artista'], 'titulo': ex['titulo'], 'anio': ex['anio'],
@@ -564,7 +617,7 @@ def lista(db, gen, ruta_revision, ruta_marcas):
         revisadas.sort(key=lambda f: (f['prioridad'], -(f.get('puntaje') or 0)))
     for f in revisadas:
         f['estado'] = estado(f)
-    sin_revisar = list(base.values())
+    sin_revisar = [f for fid, f in base.items() if fid not in decididos]
     for f in sin_revisar:
         f['estado'] = estado(f)
 
@@ -576,7 +629,14 @@ def lista(db, gen, ruta_revision, ruta_marcas):
         avance[g][1] += 1
         if f['estado'] in ('conseguido', 'tengo'):
             avance[g][0] += 1
-    return {'revision': ({'importado': rev.get('importado'), 'resumen': rev.get('resumen'), 'generos': rev.get('generos')}
-                         if rev else None),
-            'revisadas': revisadas, 'sin_revisar': sin_revisar,
+    resumen_rev = None
+    if rev and rev['revisiones']:
+        ultima = rev['revisiones'][-1]
+        generos = []
+        for r in rev['revisiones']:
+            for g in r.get('generos') or []:
+                if g not in generos:
+                    generos.append(g)
+        resumen_rev = {'importado': ultima.get('importado'), 'resumen': ultima.get('resumen'), 'generos': generos}
+    return {'revision': resumen_rev, 'revisadas': revisadas, 'sin_revisar': sin_revisar,
             'avance': [{'genero': g, 'conseguidos': v[0], 'total': v[1]} for g, v in sorted(avance.items())]}
