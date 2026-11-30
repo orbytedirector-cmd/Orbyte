@@ -24,6 +24,8 @@
   .h-generos .filtro { font-size: .82rem; padding: .25rem .65rem; }
   .h-sel { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; margin-top: .4rem; }
   .h-ver { display: block; margin: -.4rem 0 .7rem; }
+  .h-rotulo { align-self: center; margin-right: .1rem; }
+  .h-salto { flex-basis: 100%; height: 0; }
   .h-fila td { vertical-align: top; }
   .h-fila .t { font-weight: 600; }
   .h-fila .s { color: var(--texto-2); font-size: .82rem; margin-top: .15rem; }
@@ -45,6 +47,12 @@
   const PRIO = {1: 'Esencial', 2: 'Recomendado', 3: 'Si te sobra espacio'};
   const ESTADO = {conseguido: ['Conseguido', 'ok'], tengo: ['Ya lo tengo', 'ok'], descartado: ['Descartado', 'muy-tenue']};
   let d = null, elegidos = new Set(), filtroGen = '', pestana = null, verTodo = false, sondeo = null;
+  // filtros de la lista (30-11-2026): por género (varios a la vez) y por prioridad; se recuerdan en este navegador
+  const leerSet = k => { try { return new Set(JSON.parse(localStorage.getItem(k) || '[]')); } catch (e) { return new Set(); } };
+  const guardarSet = (k, s) => { try { localStorage.setItem(k, JSON.stringify([...s])); } catch (e) { /* sin almacenamiento */ } };
+  const genSel = leerSet('huecos.generos'), prioSel = leerSet('huecos.prioridad');
+  const generoDe = f => f.genero || 'Sin género';
+  const pasa = f => (!genSel.size || genSel.has(generoDe(f))) && (!prioSel.size || prioSel.has(String(f.prioridad || '')));
 
   function cargar() {
     return fetch('/api/huecos').then(r => r.json()).then(x => {
@@ -130,7 +138,28 @@
     const el = $('h-avance');
     const av = d.avance || [];
     el.hidden = !av.length;
-    el.innerHTML = av.map(a => `<span class="filtro" style="cursor:default">${esc(a.genero)}: <b>${a.conseguidos} de ${a.total}</b></span>`).join('');
+    for (const g of [...genSel]) if (!av.some(a => a.genero === g)) genSel.delete(g);
+    const prios = [1, 2, 3].filter(p => (d.revisadas || []).some(f => f.prioridad === p));
+    el.innerHTML = `<span class="tenue t-nota h-rotulo">Género</span>
+      <button class="filtro ${genSel.size ? '' : 'activo'}" data-gen-todos>Todos</button>` +
+      av.map(a => `<button class="filtro ${genSel.has(a.genero) ? 'activo' : ''}" data-g="${esc(a.genero)}">${esc(a.genero)}: <b>${a.conseguidos} de ${a.total}</b></button>`).join('') +
+      (prios.length ? `<span class="h-salto"></span><span class="tenue t-nota h-rotulo">Prioridad</span>
+      <button class="filtro ${prioSel.size ? '' : 'activo'}" data-prio-todas>Todas</button>` +
+      prios.map(p => `<button class="filtro ${prioSel.has(String(p)) ? 'activo' : ''}" data-prio="${p}">${PRIO[p]}</button>`).join('') : '');
+    const cambio = () => { guardarSet('huecos.generos', genSel); guardarSet('huecos.prioridad', prioSel); pintarAvance(); pintarLista(); };
+    el.querySelectorAll('[data-g]').forEach(b => b.onclick = () => {
+      const g = b.dataset.g;
+      genSel.has(g) ? genSel.delete(g) : genSel.add(g);
+      cambio();
+    });
+    el.querySelector('[data-gen-todos]').onclick = () => { genSel.clear(); cambio(); };
+    el.querySelectorAll('[data-prio]').forEach(b => b.onclick = () => {
+      const p = b.dataset.prio;
+      prioSel.has(p) ? prioSel.delete(p) : prioSel.add(p);
+      cambio();
+    });
+    const todas = el.querySelector('[data-prio-todas]');
+    if (todas) todas.onclick = () => { prioSel.clear(); cambio(); };
   }
 
   // ------------------------------------------------------------ listas
@@ -148,11 +177,12 @@
     $('h-pestanas').hidden = $('h-tabla-wrap').hidden = $('h-ver-wrap').hidden = !gs.length;
     if (!gs.length) return;
     if (!pestana || !gs.some(g => g[0] === pestana)) pestana = gs[0][0];
-    const vivas = fs => fs.filter(f => f.estado === 'pendiente').length;
+    const vivas = fs => fs.filter(f => f.estado === 'pendiente' && pasa(f)).length;
     $('h-pestanas').innerHTML = gs.map(([k, n, fs]) => `<button class="filtro ${k === pestana ? 'activo' : ''}" data-p="${k}">${n} <b>${vivas(fs)}</b></button>`).join('');
     $('h-pestanas').querySelectorAll('[data-p]').forEach(b => b.onclick = () => { pestana = b.dataset.p; pintarLista(); });
-    const fs = gs.find(g => g[0] === pestana)[2].filter(f => verTodo || f.estado === 'pendiente');
-    $('h-filas').innerHTML = fs.map(fila).join('') || '<tr><td class="muy-tenue">Nada pendiente aquí.</td></tr>';
+    const fs = gs.find(g => g[0] === pestana)[2].filter(f => (verTodo || f.estado === 'pendiente') && pasa(f));
+    $('h-filas').innerHTML = fs.map(fila).join('') ||
+      `<tr><td class="muy-tenue">${genSel.size || prioSel.size ? 'Nada pendiente con estos filtros.' : 'Nada pendiente aquí.'}</td></tr>`;
     $('h-filas').querySelectorAll('[data-marcar]').forEach(b => b.onclick = () =>
       post('/api/huecos/marcar', {id: b.dataset.id, estado: b.dataset.marcar}).then(cargar));
   }
