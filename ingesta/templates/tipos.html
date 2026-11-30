@@ -3,7 +3,7 @@
 {% block contenido %}
 <div class="barra"><div>
   <h1 class="titulo">Tipos de álbum</h1>
-  <div class="sub">Studio, Live, EP + Singles u Otros para cada álbum. La búsqueda solo sugiere (con MusicBrainz, las etiquetas de los archivos, el nombre y la duración); en Orbyte cuenta únicamente lo que confirmes aquí. Si eliges otro tipo que el sugerido, se escribe RELEASETYPE en los archivos.</div>
+  <div class="sub">Studio, Live, EP + Singles u Otros para cada álbum. Al abrir un artista se buscan sus sugerencias (MusicBrainz, las etiquetas de los archivos, el nombre y la duración); en Orbyte cuenta únicamente lo que confirmes aquí. Si eliges otro tipo que el sugerido, se escribe RELEASETYPE en los archivos.</div>
 </div></div>
 
 <section class="panel" id="t-estado"><div class="tenue">Cargando…</div></section>
@@ -34,6 +34,13 @@
   .t-art .cnt .w { color: var(--error); margin-left: .35rem; }
   .t-art.listo .nom { color: var(--texto-2); }
   .t-cab { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .6rem; align-items: center; margin-bottom: .8rem; }
+  .t-buscando { margin-top: .3rem; font-size: .8rem; color: var(--oro-claro); }
+  .t-buscando::before { content: ''; display: inline-block; width: .55rem; height: .55rem; margin-right: .4rem; border-radius: 50%;
+                        background: var(--oro); animation: t-latido 1.1s ease-in-out infinite; vertical-align: .05rem; }
+  .t-buscando.quieto { color: var(--texto-3); }
+  .t-buscando.quieto::before { animation: none; background: var(--texto-3); }
+  @keyframes t-latido { 50% { opacity: .25; } }
+  @media (prefers-reduced-motion: reduce) { .t-buscando::before { animation: none; } }
   .t-cab h2 { font-family: 'Orbitron', system-ui, sans-serif; font-size: 1.05rem; letter-spacing: .04em; }
   .t-cab .acc { display: flex; flex-wrap: wrap; gap: .4rem; }
   .t-lista { display: flex; flex-direction: column; gap: .55rem; }
@@ -89,7 +96,7 @@
   const leer = (k, def) => { try { return localStorage.getItem(k) || def; } catch (e) { return def; } };
   const guardar = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* sin almacenamiento */ } };
   let d = null, filtro = leer('tipos.filtro', 'pendientes'), texto = '', actual = {{ artista or 'null' }}, art = null,
-      vista = leer('tipos.vista', 'todos'), sondeo = null, ocupado = false;
+      vista = leer('tipos.vista', 'todos'), sondeo = null, ocupado = false, vigia = null;
 
   function cargar() {
     return fetch('/api/tipos').then(r => r.json()).then(x => {
@@ -116,22 +123,24 @@
     if (p.corriendo) {
       const pct = p.total ? Math.round(100 * p.hechos / p.total) : 0;
       const min = Math.max(1, Math.round((p.total - p.hechos) * 1.2 / 60));
-      el.innerHTML = `<div class="p-fila"><div class="p-txt"><b>Buscando sugerencias${p.artista ? ' de este artista' : ''}</b>
+      el.innerHTML = `<div class="p-fila"><div class="p-txt"><b>${p.general ? 'Buscando sugerencias en toda la biblioteca' : 'Buscando sugerencias de los artistas que abriste'}</b>
         <span class="tenue">${p.total ? p.hechos + ' de ' + p.total + ' · quedan ~' + min + ' min' : 'Preparando…'}${p.actual ? ' · ' + esc(p.actual) : ''}</span>
         <div class="d-barra" style="margin-top:.5rem"><div style="width:${pct}%"></div></div>
-        <div class="muy-tenue t-nota" style="margin-top:.35rem">Puedes ir confirmando los artistas que ya tienen sugerencias mientras sigue.</div></div>
-        <button class="btn" id="t-detener">Detener</button></div>${chips}`;
+        <div class="muy-tenue t-nota" style="margin-top:.35rem">${p.general ? 'El artista que abras pasa adelante en la fila. Se salta lo confirmado y lo que ya tiene sugerencia.' : 'Puedes abrir otro artista: se suma a la fila.'}</div></div>
+        <div class="acc" style="display:flex;gap:.4rem;flex-wrap:wrap">${p.general || !t.sin_sugerencia ? '' : '<button class="btn" id="t-todo">Seguir con toda la biblioteca</button>'}
+        <button class="btn" id="t-detener">Detener</button></div></div>${chips}`;
       $('t-detener').onclick = () => post('/api/tipos/detener').then(cargar);
+      if ($('t-todo')) $('t-todo').onclick = () => post('/api/tipos/buscar', {}).then(cargar);
       return;
     }
     let nota = '';
     if (p.estado === 'error') nota = `<div class="mal t-nota" style="margin-top:.35rem">${esc(p.error)}</div>`;
-    else if (p.estado === 'detenido' || p.estado === 'interrumpido') nota = `<div class="tenue t-nota" style="margin-top:.35rem">La búsqueda quedó a medias (${p.hechos} de ${p.total}); «Buscar sugerencias» sigue con lo que falta.</div>`;
+    else if ((p.estado === 'detenido' || p.estado === 'interrumpido') && p.general) nota = `<div class="tenue t-nota" style="margin-top:.35rem">La búsqueda general quedó a medias (${p.hechos} de ${p.total}); «Buscar en toda la biblioteca» sigue con lo que falta.</div>`;
     else if (p.estado === 'listo' && p.recuperadas) nota = `<div class="tenue t-nota" style="margin-top:.35rem">${p.recuperadas} álbum(es) cambiaron de carpeta y conservaron su tipo.</div>`;
     const faltan = t.sin_sugerencia;
     el.innerHTML = `<div class="p-fila"><div class="p-txt"><b>${pend ? pend + ' álbumes por confirmar' : 'Todo confirmado'}</b>
-        <span class="tenue">${faltan ? faltan + ' sin sugerencia todavía (MusicBrainz: ~' + Math.max(1, Math.round(faltan * 1.2 / 60)) + ' min)' : 'Todos tienen sugerencia'}</span>${nota}</div>
-        <button class="btn oro" id="t-buscar" ${faltan ? '' : 'disabled'}>Buscar sugerencias</button></div>${chips}`;
+        <span class="tenue">Al abrir un artista se buscan sus sugerencias.${faltan ? ' Para dejarlas listas en todos (' + faltan + ' álbumes, ~' + Math.max(1, Math.round(faltan * 1.2 / 60)) + ' min), usa «Buscar en toda la biblioteca»: se salta lo confirmado y lo que ya tiene sugerencia.' : ''}</span>${nota}</div>
+        <button class="btn" id="t-buscar" ${faltan ? '' : 'disabled'}>Buscar en toda la biblioteca</button></div>${chips}`;
     $('t-buscar').onclick = () => post('/api/tipos/buscar', {}).then(r => { if (!r.ok) toast('No se pudo', r.error); cargar(); });
   }
 
@@ -167,7 +176,46 @@
       if (x.error) { toast('No se pudo', x.error); return; }
       art = x; pintarArtista();
       if (subir && window.innerWidth <= 820) $('t-der').scrollIntoView({behavior: 'smooth'});
+      buscarSiFalta();
     });
+  }
+  const faltantes = () => art ? art.ediciones.filter(e => e.estado === 'sin_sugerencia').length : 0;
+  function buscarSiFalta() {
+    // Sus álbumes sin sugerencia se buscan al abrirlo (adelante en la fila si hay una búsqueda general)
+    clearTimeout(vigia);
+    if (!faltantes()) return;
+    const p = d && d.pasada, id = art.id;
+    // si MusicBrainz acaba de fallar no se reintenta solo (el error queda arriba)
+    if (p && !p.corriendo && p.estado === 'error' && Date.now() / 1000 - (p.fin || 0) < 120) return;
+    const yaVa = p && p.corriendo && (p.artista_actual === id || (p.en_cola || []).includes(id) || p.artista === id);
+    (yaVa ? Promise.resolve({ok: true}) : post('/api/tipos/buscar', {artista: id})).then(r => {
+      if (!r.ok) { toast('No se pudo', r.error); return; }
+      if (!yaVa) cargar().then(() => { if (art && art.id === id) pintarArtista(); });
+      vigilar(id, faltantes());
+    });
+  }
+  function vigilar(id, antes) {
+    // Refresca el artista mientras llegan sus sugerencias (sin perder los «¿Por qué?» abiertos)
+    clearTimeout(vigia);
+    vigia = setTimeout(() => fetch('/api/tipos/artista/' + id).then(r => r.json()).then(x => {
+      if (!art || art.id !== id || x.error) return;
+      const abiertos = new Set([...document.querySelectorAll('.t-ed details[open]')].map(el => el.closest('.t-ed').dataset.clave));
+      const quedan = x.ediciones.filter(e => e.estado === 'sin_sugerencia').length;
+      // lo que Niko confirmó mientras tanto se respeta (la respuesta puede venir antes de su clic)
+      const mias = new Map(art.ediciones.filter(e => e.estado === 'confirmado').map(e => [e.clave, e]));
+      art = x;
+      art.ediciones = art.ediciones.map(e => mias.get(e.clave) && e.estado !== 'confirmado' ? mias.get(e.clave) : e);
+      if (quedan !== antes) {
+        pintarArtista();
+        document.querySelectorAll('.t-ed').forEach(el => { if (abiertos.has(el.dataset.clave)) { const dd = el.querySelector('details'); if (dd) dd.open = true; } });
+        contar();
+      }
+      if (!quedan) return;
+      fetch('/api/tipos').then(r => r.json()).then(y => {
+        if (y.pasada) d.pasada = y.pasada;
+        if (y.pasada && y.pasada.corriendo) vigilar(id, quedan); else pintarArtista();
+      });
+    }), 2500);
   }
   const visibles = () => art.ediciones.filter(e => vista === 'todos' || (vista === 'pendientes' ? e.estado !== 'confirmado' : e.estado === 'confirmado'));
   function pintarArtista() {
@@ -175,12 +223,17 @@
     const vis = visibles();
     const seguras = vis.filter(e => e.estado === 'segura');
     const conf = art.ediciones.filter(e => e.estado === 'confirmado').length;
-    const corriendo = d && d.pasada && d.pasada.corriendo;
+    const faltan = faltantes();
+    const p = d && d.pasada;
+    const enFila = p && p.corriendo && (p.en_cola || []).includes(art.id) && p.artista_actual !== art.id;
+    const buscando = faltan ? `<div class="t-buscando ${p && p.corriendo ? '' : 'quieto'}">${p && p.corriendo
+        ? (enFila ? 'En la fila: se busca apenas termine el álbum en curso…' : `Buscando sugerencias… faltan ${faltan} de ${art.ediciones.length}`)
+        : `${faltan} sin sugerencia`}</div>` : '';
     el.innerHTML = `<div class="t-cab"><div><h2>${esc(art.nombre || '')}</h2>
-        <div class="tenue t-nota">${conf} de ${art.ediciones.length} confirmados</div></div>
+        <div class="tenue t-nota">${conf} de ${art.ediciones.length} confirmados</div>${buscando}</div>
         <div class="acc">
           <button class="btn oro" id="t-seguras" ${seguras.length ? '' : 'disabled'}>Confirmar las seguras (${seguras.length})</button>
-          <button class="btn" id="t-rehacer" ${corriendo ? 'disabled' : ''} title="Vuelve a buscar las sugerencias de los álbumes sin confirmar">Buscar de nuevo</button>
+          <button class="btn" id="t-rehacer" ${faltan ? 'disabled' : ''} title="Vuelve a buscar las sugerencias de los álbumes sin confirmar">Buscar de nuevo</button>
         </div></div>
       <div class="t-mini">${[['todos', 'Todos'], ['pendientes', 'Por confirmar'], ['confirmados', 'Confirmados']].map(([k, t]) =>
         `<button class="filtro ${k === vista ? 'activo' : ''}" data-v="${k}">${t}</button>`).join('')}</div>
@@ -197,7 +250,10 @@
       });
     };
     $('t-rehacer').onclick = () => post('/api/tipos/buscar', {artista: art.id, rehacer: true}).then(r => {
-      if (!r.ok) toast('No se pudo', r.error); cargar();
+      if (!r.ok) { toast('No se pudo', r.error); return; }
+      // los sin confirmar vuelven a «Buscando…» hasta que llega la nueva sugerencia
+      art.ediciones.forEach(e => { if (e.estado !== 'confirmado') e.estado = 'sin_sugerencia'; });
+      pintarArtista(); cargar(); vigilar(art.id, -1);
     });
     $('t-sig').onclick = siguiente;
   }
@@ -211,7 +267,7 @@
         ${e.a_mano ? '<span class="muy-tenue t-nota">RELEASETYPE escrito en los archivos</span>' : ''}
         <button class="t-link" data-deshacer>Deshacer</button>`;
     } else if (e.estado === 'sin_sugerencia') {
-      sug = `<span class="chip">Sin sugerencia</span><span class="tenue t-nota">${e.sugerido ? 'el álbum cambió desde la última búsqueda' : 'todavía no se busca'}</span>`;
+      sug = `<span class="chip">Buscando…</span><span class="tenue t-nota">${e.sugerido ? 'el álbum cambió desde la última búsqueda' : 'MusicBrainz responde de a una consulta por segundo'}</span>`;
     } else {
       sug = `<span class="chip c-${e.estado}">${CERTEZA[e.estado]}</span>` +
         (e.sugerido ? `<span>Sugerido: <b>${NOMBRE[e.sugerido]}</b></span>` : '<span class="tenue">Sin pistas suficientes: elige tú</span>');

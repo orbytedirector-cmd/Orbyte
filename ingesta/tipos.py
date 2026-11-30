@@ -360,9 +360,34 @@ def _mb_id(cliente, etiquetas):
             'detalle': f'MusicBrainz, por el ID de los tags: {_detalle_mb(g.get("primary-type"), g.get("secondary-types"))}'}
 
 
+def _compacto(s):
+    """'N Sync, *NSYNC y N-Sync → «nsync» (para comparar artistas escritos distinto)."""
+    return _norm(s).replace(' ', '')
+
+
+def _artistas_de(r):
+    nombres = []
+    for c in r.get('artist-credit') or []:
+        if isinstance(c, dict):
+            nombres += [c.get('name'), (c.get('artist') or {}).get('name')]
+    return [x for x in nombres if x]
+
+
 def _mb_buscar(cliente, artista, titulo, n):
-    q = 'release:"{}" AND artist:"{}"'.format((titulo or '').replace('"', ' '), (artista or '').replace('"', ' '))
-    rels = cliente.buscar(q, limite=25)
+    t, a = (titulo or '').replace('"', ' '), (artista or '').replace('"', ' ')
+    cands = _mb_candidatos(cliente.buscar(f'release:"{t}" AND artist:"{a}"', limite=25), titulo)
+    if not cands:
+        # El artista se escribe distinto en MusicBrainz ('N Sync → *NSYNC): solo el título, y el artista debe
+        # coincidir sin espacios ni signos
+        art = _compacto(artista)
+        if len(art) >= 3:
+            rels = [r for r in cliente.buscar(f'release:"{t}"', limite=25) or []
+                    if any(_compacto(x) == art for x in _artistas_de(r))]
+            cands = _mb_candidatos(rels, titulo)
+    return _mb_resultado(cands, n)
+
+
+def _mb_candidatos(rels, titulo):
     objetivo = _norm_album(titulo)
     cands = []
     for r in rels or []:
@@ -375,6 +400,10 @@ def _mb_buscar(cliente, artista, titulo, n):
         pistas = r.get('track-count') or sum((m.get('track-count') or 0) for m in r.get('media') or [])
         cands.append({'tipo': tipo, 'n': pistas, 'grupo': g.get('id'), 'titulo': r.get('title'),
                       'prim': g.get('primary-type'), 'sec': g.get('secondary-types') or []})
+    return cands
+
+
+def _mb_resultado(cands, n):
     if not cands:
         return None
     exactas = [c for c in cands if n and c['n'] == n]
@@ -399,11 +428,11 @@ def _mb_buscar(cliente, artista, titulo, n):
 
 def _tidal(t, artista, titulo, n):
     d = t._get('search', query=f'{artista} {titulo}', types='ALBUMS', limit=10)
-    objetivo, art = _norm_album(titulo), _norm(artista)
+    objetivo, art = _norm_album(titulo), _compacto(artista)
     cands = []
     for a in (d.get('albums') or {}).get('items', []):
         nombres = [(a.get('artist') or {}).get('name')] + [x.get('name') for x in a.get('artists') or []]
-        if not any(_norm(x) == art for x in nombres if x):
+        if not any(_compacto(x) == art for x in nombres if x):
             continue
         if not _parecidos(_norm_album(a.get('title')), objetivo):
             continue
@@ -714,17 +743,32 @@ def de_artista(db, artist_id):
 
 # ─────────────────────────── la pasada ───────────────────────────
 
+def _necesita(e, filas, rehacer=False):
+    """¿Hay que buscar la sugerencia de esta edición? Lo confirmado nunca se vuelve a buscar."""
+    est = _estado_edicion(e, filas)
+    if est['tipo']:
+        return False
+    return rehacer or not est['completo'] or not est['sugerido_en'] or est['firma_guardada'] != e['firma']
+
+
 class Pasada:
-    """Sugiere el tipo de las ediciones que no tienen sugerencia (o cambiaron desde la última), en segundo plano.
-    Lo confirmado no se vuelve a buscar. MusicBrainz responde una consulta por segundo: la primera vez tarda."""
+    """Busca sugerencias en segundo plano, una edición a la vez (MusicBrainz responde una consulta por segundo).
+
+    · Al abrir un artista en la pantalla, sus álbumes sin sugerencia pasan adelante (encolar): si no hay nada
+      corriendo se busca solo ese artista; si hay una búsqueda general, se intercala y luego sigue.
+    · La búsqueda general recorre la biblioteca saltándose lo confirmado y lo que ya tiene sugerencia vigente.
+    """
 
     def __init__(self, ruta_json):
         self.ruta = ruta_json
         self.lock = threading.Lock()
         self.detener = threading.Event()
         self.hilo = None
+        self.cola = []                  # [(artist_id, rehacer)] pedidos desde la pantalla
+        self._saliendo = False
+        self._pedir_general = False
         self.d = {'estado': None, 'total': 0, 'hechos': 0, 'actual': None, 'inicio': None, 'fin': None,
-                  'error': None, 'artista': None, 'recuperadas': 0}
+                  'error': None, 'artista': None, 'general': False, 'recuperadas': 0}
         try:
             with open(self.ruta) as f:
                 self.d.update(json.load(f))
@@ -742,6 +786,7 @@ class Pasada:
     def estado(self):
         with self.lock:
             d = dict(self.d)
+            d['en_cola'] = [a for a, _ in self.cola]
         d['corriendo'] = self.corriendo()
         return d
 
@@ -749,21 +794,36 @@ class Pasada:
         return bool(self.hilo and self.hilo.is_alive())
 
     def iniciar(self, db, cliente, artist_id=None, rehacer=False):
-        if self.corriendo():
-            return False
+        """artist_id: busca ese artista (adelante en la fila si ya hay algo corriendo). Sin artist_id: toda la
+        biblioteca (no se puede si ya corre una general). → True si quedó pedido."""
+        with self.lock:
+            if self.corriendo() and not self._saliendo:
+                if artist_id is None:
+                    if self.d.get('general'):
+                        return False
+                    self.d['general'] = True          # lo que corre por artistas sigue con toda la biblioteca
+                    self._pedir_general = True
+                    return True
+                if (artist_id, rehacer) not in self.cola:
+                    self.cola.append((artist_id, rehacer))
+                return True
+        if self.hilo:
+            self.hilo.join(timeout=30)                 # estaba terminando: se espera y se parte de nuevo
         self.detener.clear()
         with self.lock:
+            self._saliendo = False
+            self._pedir_general = artist_id is None
+            self.cola = [(artist_id, rehacer)] if artist_id else []
             self.d.update(estado='corriendo', total=0, hechos=0, actual=None, inicio=time.time(), fin=None,
-                          error=None, artista=artist_id, recuperadas=0)
-        self.hilo = threading.Thread(target=self._correr, args=(db, cliente, artist_id, rehacer), daemon=True,
-                                     name='tipos')
+                          error=None, artista=artist_id, general=artist_id is None, recuperadas=0)
+        self.hilo = threading.Thread(target=self._correr, args=(db, cliente), daemon=True, name='tipos')
         self.hilo.start()
         return True
 
     def parar(self):
         self.detener.set()
 
-    def _correr(self, db, cliente, artist_id, rehacer):
+    def _correr(self, db, cliente):
         tidal = None
         try:
             con = _con(db)
@@ -771,23 +831,43 @@ class Pasada:
                 eds = ediciones(con)
                 with self.lock:
                     self.d['recuperadas'] = recuperar_huerfanas(con, eds)
-                if artist_id:
-                    eds = [e for e in eds if e['artist_id'] == artist_id]
-                filas = todas_las_filas(con)
-                pendientes = []
-                for e in eds:
-                    est = _estado_edicion(e, filas)
-                    if est['tipo'] and not rehacer:
-                        continue
-                    if rehacer or not est['completo'] or not est['sugerido_en'] or est['firma_guardada'] != e['firma']:
-                        pendientes.append(e)
-                with self.lock:
-                    self.d['total'] = len(pendientes)
-                for e in pendientes:
+                pendientes, hechas, general_cargada = [], set(), False
+                while True:
                     if self.detener.is_set():
                         break
                     with self.lock:
+                        pedidos, self.cola = self.cola, []
+                        cargar_general = self._pedir_general and not general_cargada
+                    if cargar_general:                 # toda la biblioteca, al final de la fila
+                        filas = todas_las_filas(con)
+                        ya = {e['clave'] for e in pendientes}
+                        extra = [e for e in ediciones(con) if e['clave'] not in ya and e['clave'] not in hechas
+                                 and _necesita(e, filas)]
+                        pendientes += extra
+                        general_cargada = True
+                        with self.lock:
+                            self.d['total'] += len(extra)
+                    for aid, rehacer in reversed(pedidos):   # el último que abriste va primero
+                        eds_a = ediciones(con, aid)
+                        filas_a = filas_de(con, [r for e in eds_a for r in e['rutas']])
+                        nuevos = [e for e in eds_a if _necesita(e, filas_a, rehacer)
+                                  and (rehacer or e['clave'] not in hechas)]
+                        claves = {e['clave'] for e in nuevos}
+                        quedan = [e for e in pendientes if e['clave'] not in claves]
+                        with self.lock:
+                            self.d['total'] += len(nuevos) - (len(pendientes) - len(quedan))
+                            self.d['artista'] = aid
+                        pendientes = nuevos + quedan
+                    with self.lock:
+                        if not pendientes and not self.cola and not (self._pedir_general and not general_cargada):
+                            self._saliendo = True
+                            break
+                    if not pendientes:
+                        continue
+                    e = pendientes.pop(0)
+                    with self.lock:
                         self.d['actual'] = f'{e["artista"]} — {e["album"]}'
+                        self.d['artista_actual'] = e['artist_id']
                     try:
                         res = sugerir(e, leer_etiquetas(_primer_audio(con, e['ids'])), cliente)
                     except edicion.SinRed:
@@ -804,6 +884,7 @@ class Pasada:
                         if tidal:
                             res = _con_tidal(res, e, tidal)
                     guardar_sugerencia(con, e, res)
+                    hechas.add(e['clave'])
                     with self.lock:
                         self.d['hechos'] += 1
                         if self.d['hechos'] % 25 == 0:
@@ -811,16 +892,25 @@ class Pasada:
             finally:
                 con.close()
             with self.lock:
-                self.d.update(estado='detenido' if self.detener.is_set() else 'listo', fin=time.time(), actual=None)
+                self._saliendo = True
+                self.d.update(estado='detenido' if self.detener.is_set() else 'listo', fin=time.time(), actual=None,
+                              artista_actual=None)
+                self.cola = []
                 self._guardar()
         except edicion.SinRed as ex:
             with self.lock:
-                self.d.update(estado='error', error=f'Sin conexión con MusicBrainz ({ex})', fin=time.time(), actual=None)
+                self._saliendo = True
+                self.cola = []
+                self.d.update(estado='error', error=f'Sin conexión con MusicBrainz ({ex})', fin=time.time(),
+                              actual=None, artista_actual=None)
                 self._guardar()
         except Exception as ex:  # noqa: BLE001
-            log.exception('Tipos · la pasada falló')
+            log.exception('Tipos · la búsqueda falló')
             with self.lock:
-                self.d.update(estado='error', error=f'{type(ex).__name__}: {ex}', fin=time.time(), actual=None)
+                self._saliendo = True
+                self.cola = []
+                self.d.update(estado='error', error=f'{type(ex).__name__}: {ex}', fin=time.time(), actual=None,
+                              artista_actual=None)
                 self._guardar()
 
 
