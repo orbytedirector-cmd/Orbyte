@@ -16,6 +16,7 @@ Si una ticketera cambia el diseño de su sitio, su lector deja de encontrar even
 muestra (cuántos trajo cada fuente).
 """
 import html as _html
+import http.cookiejar
 import json
 import re
 import urllib.parse
@@ -39,7 +40,9 @@ def obtener_html(fuente, url):
     try:
         req = urllib.request.Request(url, headers={'User-Agent': UA_WEB, 'Accept': 'text/html,application/xhtml+xml',
                                                    'Accept-Language': 'es-CL,es;q=0.9'})
-        with urllib.request.urlopen(req, timeout=20) as r:
+        # con galletas: Passline fija una y redirige; sin guardarla, la redirección se repite sin fin (02-12-2026)
+        abridor = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        with abridor.open(req, timeout=20) as r:
             texto = r.read().decode(r.headers.get_content_charset() or 'utf-8', 'replace')
         f.ultimo_error.pop(fuente, None)
         return texto
