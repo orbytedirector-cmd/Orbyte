@@ -3,7 +3,7 @@
 Ticketmaster (Discovery API) casi no trae eventos de Chile, así que se suman las carteleras públicas de:
 - Puntoticket: /Landing/ListadoEventosTodos/1000 (todo el calendario en una sola página, ~240 eventos);
 - Ticketplus: /taxons/musica;
-- Passline: la portada y /eventos.
+- Passline: fuera por ahora (su sitio bloquea las lecturas automáticas con 403).
 
 Una sola lectura por fuente y por día (la recolección diaria de Descubrir), con pausa entre consultas. Solo HTTP y
 lectura del HTML; nada de base de datos (eso lo decide app.py). Nunca lanza por errores de red: devuelve [] y anota
@@ -391,4 +391,6 @@ def ciudad_evento(evento):
     return f.ciudad_descubrir('', evento.get('recinto', ''))
 
 
-FUENTES = (('Puntoticket', puntoticket_eventos), ('Ticketplus', ticketplus_eventos), ('Passline', passline_eventos))
+# Passline queda fuera (02-12-2026): su sitio responde 403 a lecturas automáticas (protección contra bots), y esa
+# protección no se intenta saltar. passline_eventos() se deja por si algún día publican una cartelera abierta.
+FUENTES = (('Puntoticket', puntoticket_eventos), ('Ticketplus', ticketplus_eventos))

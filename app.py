@@ -15983,7 +15983,7 @@ def api_v1_admin_descubrir_borradores():
                            'errores': dict(_dsc_fuentes.ultimo_error),
                            'fuentes': {'Deezer': True, 'MusicBrainz': True, 'Wikimedia': True,
                                        'Ticketmaster': bool(claves['ticketmaster']), 'Last.fm': bool(claves['lastfm']),
-                                       'Puntoticket': True, 'Ticketplus': True, 'Passline': True}},
+                                       'Puntoticket': True, 'Ticketplus': True}},
         })
     finally:
         conn.close()
