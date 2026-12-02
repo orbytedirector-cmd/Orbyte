@@ -15635,9 +15635,11 @@ def _dsc_recolectar():
         hoy = _dsc_ahora().date()
         lote = _dsc_lote_que_junta(hoy).isoformat()
         favs = _dsc_fav_artistas(conn)
-        for nombre, fn in (('lanzamientos', lambda: _dsc_recolectar_lanzamientos(conn, hoy, lote, favs)),
+        # 01-12-2026: eventos primero (son pocas consultas); antes esperaban
+        # detrás de lanzamientos, que con MusicBrainz tarda mucho.
+        for nombre, fn in (('eventos', lambda: _dsc_recolectar_eventos(conn, hoy, lote, favs)),
+                           ('lanzamientos', lambda: _dsc_recolectar_lanzamientos(conn, hoy, lote, favs)),
                            ('efemérides', lambda: _dsc_recolectar_efemerides(conn, lote, favs)),
-                           ('eventos', lambda: _dsc_recolectar_eventos(conn, hoy, lote, favs)),
                            ('semanales', lambda: _dsc_recolectar_semanales(conn, lote, favs))):
             try:
                 _dsc_estado['creados'] += fn() or 0
