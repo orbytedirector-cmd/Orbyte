@@ -178,7 +178,43 @@ def revisar_desktop(plataforma, solo_mirar, artefactos):
 
 # ------------------------------------------------------------------ Android
 
-def revisar_android(solo_mirar, estado):
+def _sdk_valido(ruta):
+    return bool(ruta) and os.path.isdir(os.path.join(ruta, 'platforms')) or \
+        bool(ruta) and os.path.isdir(os.path.join(ruta, 'build-tools'))
+
+
+def asegurar_sdk(repo):
+    """El servicio no carga la configuración de la terminal (fish/bash), así
+    que ANDROID_HOME puede no estar: se busca el SDK donde suele quedar o en
+    esa configuración. True si gradle va a encontrarlo."""
+    props = os.path.join(repo, 'local.properties')
+    if os.path.exists(props) and 'sdk.dir' in open(props, encoding='utf-8', errors='replace').read():
+        return True
+    for var in ('ANDROID_HOME', 'ANDROID_SDK_ROOT'):
+        if _sdk_valido(os.environ.get(var)):
+            os.environ['ANDROID_HOME'] = os.environ[var]
+            return True
+    candidatos = []
+    for conf in ('~/.config/fish/config.fish', '~/.bashrc', '~/.profile', '~/.bash_profile', '~/.zshrc'):
+        ruta = os.path.expanduser(conf)
+        if os.path.exists(ruta):
+            for linea in open(ruta, encoding='utf-8', errors='replace'):
+                m = re.search(r'ANDROID_(?:HOME|SDK_ROOT)[=\s]+["\']?([^"\'\s;]+)', linea)
+                if m:
+                    candidatos.append(m.group(1).replace('$HOME', os.path.expanduser('~')))
+    candidatos += ['~/Android/Sdk', '~/Android/sdk', '~/android-sdk', '~/Android', '/opt/android-sdk',
+                   '/usr/lib/android-sdk', '/opt/android-sdk-linux']
+    for c in candidatos:
+        c = os.path.expanduser(c)
+        if _sdk_valido(c):
+            os.environ['ANDROID_HOME'] = c
+            log(f'Android: SDK encontrado en {c}')
+            return True
+    log('Android: no encuentro el SDK de Android. Agrega ANDROID_HOME=<ruta del SDK> a ' + CONFIG)
+    return False
+
+
+def revisar_android(solo_mirar, estado, reintentar=False):
     repo = os.environ.get('ANDROID_DIR') or os.path.expanduser('~/dev/Orbyte-Android-Root/Orbyte-Android')
     if not os.path.isdir(os.path.join(repo, '.git')):
         log(f'Android: no encuentro el repo en {repo} (ANDROID_DIR); se salta')
@@ -191,7 +227,7 @@ def revisar_android(solo_mirar, estado):
     remoto = remoto.strip()
     if remoto == estado.get('android_publicado'):
         return
-    if remoto == estado.get('android_fallido'):
+    if remoto == estado.get('android_fallido') and not reintentar:
         return   # ya falló con este commit: no se recompila cada 15 min (se reintenta con el siguiente)
     # Versión = 100 + commits (app/build.gradle.kts): si ya está publicada, nada que hacer.
     _, n = correr(['git', 'rev-list', '--count', remoto], cwd=repo)
@@ -205,6 +241,9 @@ def revisar_android(solo_mirar, estado):
     code, out = correr(['git', 'pull', '-q', '--ff-only', 'origin', 'main'], cwd=repo, timeout=180)
     if code != 0:
         log('Android: git pull falló (¿cambios locales en el repo?): ' + out.strip()[-200:])
+        estado['android_fallido'] = remoto
+        return
+    if not asegurar_sdk(repo):
         estado['android_fallido'] = remoto
         return
     log('Android: compilando…')
@@ -233,6 +272,7 @@ def main():
     ap = argparse.ArgumentParser(description='Publicación automática de las apps de Orbyte')
     ap.add_argument('--estado', action='store_true', help='solo mostrar qué hay para publicar')
     ap.add_argument('--solo', choices=['ios', 'windows', 'linux', 'android'])
+    ap.add_argument('--reintentar', action='store_true', help='Android: volver a compilar aunque ya haya fallado con ese commit')
     a = ap.parse_args()
     cargar_config()
     artefactos = os.environ.get('ARTIFACT_DIR') or os.path.expanduser('~/orbyte-artifact')
@@ -249,7 +289,7 @@ def main():
     tareas = [('ios', lambda: revisar_ios(a.estado, artefactos)),
               ('windows', lambda: revisar_desktop('windows', a.estado, artefactos)),
               ('linux', lambda: revisar_desktop('linux', a.estado, artefactos)),
-              ('android', lambda: revisar_android(a.estado, estado))]
+              ('android', lambda: revisar_android(a.estado, estado, a.reintentar))]
     for nombre, tarea in tareas:
         if a.solo and a.solo != nombre:
             continue

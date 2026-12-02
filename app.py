@@ -15530,7 +15530,7 @@ def _dsc_recolectar_eventos(conn, hoy, lote, favs):
         if not aid:
             continue
         diag['de_la_biblioteca'] += 1
-        ciudad = _dsc_fuentes.ciudad_descubrir(ev['ciudad']) or 'Chile'
+        ciudad = _dsc_fuentes.ciudad_descubrir(ev['ciudad'], ev['recinto'])
         artista = conn.execute('SELECT name FROM artists WHERE id=?', (aid,)).fetchone()['name']
         afect = len(favs.get(aid, ()))
         dias_falta = (datetime.strptime(ev['fecha'], '%Y-%m-%d').date() - hoy).days
