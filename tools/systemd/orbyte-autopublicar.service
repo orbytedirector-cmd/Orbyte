@@ -1,0 +1,23 @@
+# Orbyte — publicación automática de las apps (01-12-2026).
+# Cada vuelta revisa las releases de iPhone/Windows/Linux y los commits de
+# Android, y publica lo nuevo (ver tools/auto_publicar.py).
+#
+# Instalar (una vez):
+#   sudo install -m 644 tools/systemd/orbyte-autopublicar.service tools/systemd/orbyte-autopublicar.timer /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now orbyte-autopublicar.timer
+# Registro: logs/auto_publicar.log   ·   Apagar: sudo systemctl disable --now orbyte-autopublicar.timer
+
+[Unit]
+Description=Orbyte - publicacion automatica de las apps
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=painx
+WorkingDirectory=/home/painx/Documentos/Orbyte-login
+ExecStart=/usr/bin/python3 /home/painx/Documentos/Orbyte-login/tools/auto_publicar.py
+# Compilar Android no debe quitarle CPU ni disco a la música
+Nice=15
+IOSchedulingClass=idle
+TimeoutStartSec=90min

@@ -14,7 +14,7 @@
 
   // ---- Tablas (copiadas tal cual de Desktop app.js) ----
   const LED_COLORS = { yellow: "#F5C518", white: "#F0F0F0", cyan: "#00D4FF", red: "#FF2244", green: "#00E676", blue: "#2979FF", magenta: "#E040FB", silver: "#8A97A8" };
-  const LED_LABELS = { yellow: "PCM CD Quality", white: "PCM Hi-Res", cyan: "DSD 64/128", red: "DSD 256", green: "MQA", blue: "MQA Studio", magenta: "Original Sample Rate", silver: "Lossy" };
+  const LED_LABELS = { yellow: "CD Quality", white: "Hi-Res", cyan: "DSD 64/128", red: "DSD 256", green: "MQA", blue: "MQA Studio", magenta: "Original Sample Rate", silver: "Lossy" };
   const MOMENTO_LABELS = { morning: "Mañana", evening: "Tarde", night: "Noche", sleep: "Para dormir", party: "Fiesta", workout: "Ejercicio", focus: "Concentración", anytime: "Cualquier momento" };
   const ERA_LABELS = { early_rock_era: "Early Rock", british_invasion_era: "British Invasion", classic_rock_era: "Classic Rock", nwobhm_synth_era: "NWOBHM / Synth", grunge_alternative_era: "Grunge / Alternative", post_millennial_era: "Post-millennial", streaming_era: "Streaming Era", current_era: "Actualidad" };
   const IDIOMA_NAMES = {
@@ -47,6 +47,10 @@
   const ledLabel = (v) => LED_LABELS[v] || capitalize(v);
   const momentoLabel = (v) => MOMENTO_LABELS[v] || capitalize(v);
   const eraLabel = (v) => ERA_LABELS[v] || capitalize(String(v).replace(/_/g, " "));
+  // 01-12-2026: temas líricos en español y nombres de calidad de la Búsqueda avanzada
+  const TEMA_LABELS = { love: "Amor", loss: "Pérdida", nostalgia: "Nostalgia", introspection: "Introspección", nature: "Naturaleza", social: "Social", rebellion: "Rebeldía", spirituality: "Espiritualidad", war: "Conflictos", party: "Celebración" };
+  const temaLabel = (v) => TEMA_LABELS[String(v).toLowerCase()] || capitalize(String(v));
+  const CALIDAD_LABELS = { "CD": "CD Quality", "HI-RES": "Hi-Res" };
   const idiomaName = (v) => IDIOMA_NAMES[v] || String(v).toUpperCase();
   const langFlagSrc = (c) => (IDIOMA_FLAG_LANGS.has(c) ? ASSETS + "flags/" + c + ".svg" : null);
   const countryFlagSrc = (n) => (COUNTRY_ISO[n] ? ASSETS + "flags/country/" + COUNTRY_ISO[n] + ".svg" : null);
@@ -333,7 +337,7 @@
       f.era.forEach((v) => g.appendChild(makeDistributionCard({ leading: ERA_DECADES[v.value], label: eraLabel(v.value), count: v.count, frac: v.count / m, bar: "#C8920A", onClick: () => pick("era")(v.value) })));
       container.appendChild(makeSectionCard(FACET_LABELS.era, g));
     }
-    if (f.tema && f.tema.length) container.appendChild(makeSectionCard(FACET_LABELS.tema, withSectionSearch(cloud("tema", f.tema, capitalize), f.tema)));
+    if (f.tema && f.tema.length) container.appendChild(makeSectionCard(FACET_LABELS.tema, withSectionSearch(cloud("tema", f.tema, temaLabel), f.tema)));
     if (f.genre && f.genre.length) {
       const all = (f.all_genres && f.all_genres.length ? f.all_genres : f.genre).slice().sort((a, b) => b.count - a.count);
       const c = cloud("genre", all.slice(0, 10));
@@ -626,12 +630,12 @@
       const genres = (() => { const seen = {}, out = []; fv(o.genres_primary).concat(fv(o.genres_classic)).forEach((g) => { if (!seen[g.value]) { seen[g.value] = 1; out.push(g); } }); return out.sort((a, b) => b.count - a.count); })();
       const withCount = (v, plain) => (plain ? v.value : v.value + " (" + v.count + ")");
       SECTIONS = [
-        { title: "Calidad", key: "calidad", opts: fv(o.quality_options), label: (v) => v.value },
+        { title: "Calidad", key: "calidad", opts: fv(o.quality_options), label: (v) => CALIDAD_LABELS[v.value] || v.value },
         { title: "Género", key: "genero", opts: genres, label: withCount, topN: 10 },
         { title: "Mood", key: "mood", opts: fv(o.moods), label: withCount },
         { title: "Momento del día", key: "momento", opts: fv(o.momentos), label: (v) => momentoLabel(v.value) },
         { title: "Era musical", key: "era", opts: fv(o.eras), label: (v) => eraLabel(v.value) },
-        { title: "Categoría / Tema", key: "tema", opts: fv(o.temas), label: withCount },
+        { title: "Categoría / Tema", key: "tema", opts: fv(o.temas), label: (v) => temaLabel(v.value) + " (" + v.count + ")" },
         { title: "Idioma", key: "idioma", opts: fv(o.languages), label: (v) => idiomaName(v.value), threshold: 50, flag: langFlagSrc },
         { title: "País de origen", key: "pais", opts: fv(o.nationalities), label: withCount, topN: 10, flag: countryFlagSrc },
         { title: "Año", key: "anio", opts: fv(o.available_years).sort((a, b) => String(b.value).localeCompare(String(a.value))), label: (v) => v.value, topN: 10 },

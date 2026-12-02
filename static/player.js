@@ -311,8 +311,8 @@ function updatePlayerBar(track) {
 
     // led_color from DB is always the truth — never recompute
     const LED_LABELS = {
-        yellow:  'PCM 44.1/48 kHz',
-        white:   'PCM 88.2/96/176.4/192/352.8/384 kHz',
+        yellow:  'CD Quality',
+        white:   'Hi-Res',
         cyan:    'DSD 64/128',
         red:     'DSD 256',
         green:   'MQA',

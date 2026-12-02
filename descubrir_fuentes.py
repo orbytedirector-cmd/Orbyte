@@ -198,6 +198,64 @@ def ticketmaster_eventos(ciudad, clave):
     return out
 
 
+def ticketmaster_eventos_pais(clave, paginas=5):
+    """01-12-2026: TODOS los recitales de Chile (sin filtrar por ciudad).
+    Filtrar con city= dejaba afuera los recintos de otras comunas (Estadio
+    Nacional = Ñuñoa, Bicentenario = La Florida, Quinta Vergara = Viña…).
+    Hasta 5 páginas de 200 (la API no da más allá del ítem 1000)."""
+    if not clave:
+        return []
+    out, vistos = [], set()
+    for pagina in range(paginas):
+        url = ('https://app.ticketmaster.com/discovery/v2/events.json?countryCode=CL&classificationName=music'
+               f'&size=200&page={pagina}&sort=date,asc&apikey=' + urllib.parse.quote(clave))
+        data = obtener_json('ticketmaster', url)
+        if not data:
+            break
+        evs = (data.get('_embedded') or {}).get('events') or []
+        for ev in evs:
+            if ev.get('id') in vistos:
+                continue
+            vistos.add(ev.get('id'))
+            emb = ev.get('_embedded') or {}
+            venue = (emb.get('venues') or [{}])[0]
+            imgs = sorted(ev.get('images') or [], key=lambda i: -(i.get('width') or 0))
+            out.append({'id': ev.get('id'), 'nombre': ev.get('name') or '',
+                        'artistas': [a.get('name') for a in emb.get('attractions') or [] if a.get('name')],
+                        'fecha': ((ev.get('dates') or {}).get('start') or {}).get('localDate') or '',
+                        'recinto': venue.get('name') or '', 'ciudad': (venue.get('city') or {}).get('name') or '',
+                        'enlace': ev.get('url') or '', 'imagen': imgs[0]['url'] if imgs else ''})
+        total_paginas = ((data.get('page') or {}).get('totalPages') or 0)
+        if not evs or pagina + 1 >= total_paginas:
+            break
+    return out
+
+
+# Comunas → ciudad de Descubrir (lo que no calza queda con su propio nombre).
+_GRAN_SANTIAGO = {
+    'santiago', 'nunoa', 'providencia', 'las condes', 'vitacura', 'lo barnechea', 'la reina', 'penalolen', 'macul',
+    'la florida', 'puente alto', 'san miguel', 'san joaquin', 'estacion central', 'maipu', 'cerrillos', 'pudahuel',
+    'quilicura', 'huechuraba', 'recoleta', 'independencia', 'conchali', 'renca', 'quinta normal', 'lo prado',
+    'cerro navia', 'la cisterna', 'el bosque', 'la granja', 'san ramon', 'lo espejo', 'pedro aguirre cerda',
+    'la pintana', 'san bernardo', 'colina', 'lampa', 'santiago de chile', 'region metropolitana',
+}
+_CIUDAD_DE_COMUNA = {
+    'valparaiso': 'Valparaíso', 'vina del mar': 'Viña del Mar', 'concon': 'Viña del Mar',
+    'concepcion': 'Concepción', 'talcahuano': 'Concepción', 'san pedro de la paz': 'Concepción',
+    'chiguayante': 'Concepción', 'hualpen': 'Concepción', 'la serena': 'La Serena/Coquimbo',
+    'coquimbo': 'La Serena/Coquimbo',
+}
+
+
+def ciudad_descubrir(ciudad_api):
+    n = normalizar(ciudad_api)
+    if not n:
+        return ''
+    if n in _GRAN_SANTIAGO:
+        return 'Santiago'
+    return _CIUDAD_DE_COMUNA.get(n, str(ciudad_api).strip())
+
+
 # ---------------------------------------------------------------- Last.fm (clave gratuita)
 
 def lastfm_top_chile(clave, limite=10):

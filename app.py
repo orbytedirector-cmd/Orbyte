@@ -651,6 +651,7 @@ def inject_globals():
                                     or {'type': 'initials',
                                         'text': _collab_initials(session.get('collab_name', 'Invitado'))}}
     return {'MOOD_LABELS': MOOD_LABELS, 'LED_LABELS': LED_LABELS,
+            'TEMA_LABELS': TEMA_LABELS, 'CALIDAD_LABELS': CALIDAD_LABELS,
             'ADV_QUALITY_OPTIONS': QUALITY_OPTIONS,
             'ADV_POP_BUCKETS': POP_BUCKETS,
             'ADV_ENERGY_BUCKETS': ENERGY_BUCKETS,
@@ -667,8 +668,8 @@ AVATAR_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static", 
 # ── LED color definitions (iFi Zen DAC V2) ───────────────────────────────────
 # Source of truth: tracks.led_color field in the DB. Never recompute.
 LED_LABELS = {
-    'yellow':  'PCM 44.1/48 kHz',
-    'white':   'PCM 88.2/96/176.4/192/352.8/384 kHz',
+    'yellow':  'CD Quality',   # PCM 44.1/48 kHz (01-12-2026: nombres pedidos por Niko)
+    'white':   'Hi-Res',       # PCM 88.2/96/176.4/192/352.8/384 kHz
     'cyan':    'DSD 64/128',
     'red':     'DSD 256',
     'green':   'MQA',
@@ -681,6 +682,16 @@ LED_LABELS = {
     # guarda en led_color. Ver _es_con_perdida()/_lossy_sql().
     'silver':  'Lossy (MP3 · AAC)',
 }
+# Temas líricos en español (01-12-2026): la base guarda las claves en inglés de
+# RichMetaDSD3 · LYRIC_THEMES; solo cambia lo que se muestra.
+TEMA_LABELS = {
+    'love': 'Amor', 'loss': 'Pérdida', 'nostalgia': 'Nostalgia', 'introspection': 'Introspección',
+    'nature': 'Naturaleza', 'social': 'Social', 'rebellion': 'Rebeldía', 'spirituality': 'Espiritualidad',
+    'war': 'Conflictos', 'party': 'Celebración',
+}
+# Calidad de la Búsqueda avanzada: el valor del filtro sigue igual (CD, HI-RES, …).
+CALIDAD_LABELS = {'CD': 'CD Quality', 'HI-RES': 'Hi-Res'}
+
 LED_ORDER = ['yellow', 'white', 'cyan', 'red', 'green', 'blue', 'magenta', 'silver']
 
 # ── Calidad "Con Pérdida" ───────────────────────────────────────────────────
@@ -7246,7 +7257,7 @@ def api_v1_collab_anfitrion():
     anfitrión) se ignora: las apps avisan siempre."""
     data = request.get_json(silent=True) or {}
     ids = []
-    for x in (data.get('track_ids') or [])[:200]:
+    for x in (data.get('track_ids') or [])[:2000]:
         try:
             ids.append(int(x))
         except (TypeError, ValueError):
@@ -9146,7 +9157,7 @@ def browse_tema(tema):
     try:
         opts = _advanced_search_options(conn)
         albums, total, total_pages = _meta_browse(conn, 'tema_lirico', tema, page, tema, 'tema', sort, dir_)
-        return render_template('browse.html', albums=albums, title=f"Tema lírico: {tema.capitalize()}",
+        return render_template('browse.html', albums=albums, title=f"Tema lírico: {TEMA_LABELS.get(tema.lower(), tema.capitalize())}",
                                filter_type='tema', filter_value=tema,
                                page=page, total_pages=total_pages, total=total,
                                sort=sort, sort_dir=dir_, **opts)
@@ -15491,38 +15502,51 @@ def _dsc_recolectar_efemerides(conn, lote, favs):
 
 
 def _dsc_recolectar_eventos(conn, hoy, lote, favs):
+    """Recitales en Chile de artistas de la biblioteca (Ticketmaster).
+    01-12-2026: se pide todo el país de una vez y la ciudad sale del recinto
+    (antes city=Santiago dejaba afuera Ñuñoa, La Florida, etc.). Lo que pasó
+    en cada vuelta queda en descubrir_meta 'eventos_diag' (lo muestra
+    tools/diagnostico_eventos.py)."""
     clave = _dsc_fuentes.claves()['ticketmaster']
+    diag = {'clave': bool(clave), 'en_chile': 0, 'en_plazo': 0, 'de_la_biblioteca': 0, 'nuevos': 0,
+            'error': '', 'cuando': _dsc_iso(_dsc_ahora())}
     if not clave:
+        _dsc_meta(conn, 'eventos_diag', json.dumps(diag))
+        conn.commit()
         return 0
     por_nombre = {_dsc_fuentes.normalizar(r['name']): r['id'] for r in conn.execute('SELECT id, name FROM artists')}
     limite = (hoy + timedelta(days=120)).isoformat()
     creados = 0
-    for ciudad, nombres in _DSC_TM_CIUDADES.items():
-        _dsc_paso(f'Eventos: {ciudad}')
-        vistos = set()
-        for nombre_tm in nombres:
-            for ev in _dsc_fuentes.ticketmaster_eventos(nombre_tm, clave):
-                if ev['id'] in vistos or not ev['fecha'] or not (hoy.isoformat() <= ev['fecha'] <= limite):
-                    continue
-                vistos.add(ev['id'])
-                aid = next((por_nombre[n] for n in (_dsc_fuentes.normalizar(a) for a in ev['artistas'] + [ev['nombre']])
-                            if n in por_nombre), None)
-                if not aid:
-                    continue
-                artista = conn.execute('SELECT name FROM artists WHERE id=?', (aid,)).fetchone()['name']
-                afect = len(favs.get(aid, ()))
-                dias_falta = (datetime.strptime(ev['fecha'], '%Y-%m-%d').date() - hoy).days
-                rel = 45 + afect * 20 + math.log10(_dsc_popularidad(conn, aid) + 1) * 4 + max(0, 20 - dias_falta / 3)
-                if _dsc_crear(conn, {
-                    'clave': f'evt:tm:{ev["id"]}', 'tipo': 'evento', 'semana': lote,
-                    'titulo': f'{artista} en {ciudad}',
-                    'texto': f'{ev["nombre"]} · {_dsc_fecha_txt(ev["fecha"])}' + (f' · {ev["recinto"]}' if ev['recinto'] else ''),
-                    'imagen': ev['imagen'], 'enlace': ev['enlace'], 'fecha': ev['fecha'], 'artista_id': aid,
-                    'album_id': None, 'en_orbyte': 1, 'afectados': afect, 'relevancia': rel,
-                    'datos': {'artista': artista, 'ciudad': ciudad, 'recinto': ev['recinto'], 'evento': ev['nombre']},
-                }):
-                    creados += 1
-        conn.commit()
+    _dsc_paso('Eventos en Chile')
+    eventos = _dsc_fuentes.ticketmaster_eventos_pais(clave)
+    diag['en_chile'] = len(eventos)
+    diag['error'] = _dsc_fuentes.ultimo_error.get('ticketmaster', '')
+    for ev in eventos:
+        if not ev['fecha'] or not (hoy.isoformat() <= ev['fecha'] <= limite):
+            continue
+        diag['en_plazo'] += 1
+        aid = next((por_nombre[n] for n in (_dsc_fuentes.normalizar(a) for a in ev['artistas'] + [ev['nombre']])
+                    if n in por_nombre), None)
+        if not aid:
+            continue
+        diag['de_la_biblioteca'] += 1
+        ciudad = _dsc_fuentes.ciudad_descubrir(ev['ciudad']) or 'Chile'
+        artista = conn.execute('SELECT name FROM artists WHERE id=?', (aid,)).fetchone()['name']
+        afect = len(favs.get(aid, ()))
+        dias_falta = (datetime.strptime(ev['fecha'], '%Y-%m-%d').date() - hoy).days
+        rel = 45 + afect * 20 + math.log10(_dsc_popularidad(conn, aid) + 1) * 4 + max(0, 20 - dias_falta / 3)
+        if _dsc_crear(conn, {
+            'clave': f'evt:tm:{ev["id"]}', 'tipo': 'evento', 'semana': lote,
+            'titulo': f'{artista} en {ciudad}',
+            'texto': f'{ev["nombre"]} · {_dsc_fecha_txt(ev["fecha"])}' + (f' · {ev["recinto"]}' if ev['recinto'] else ''),
+            'imagen': ev['imagen'], 'enlace': ev['enlace'], 'fecha': ev['fecha'], 'artista_id': aid,
+            'album_id': None, 'en_orbyte': 1, 'afectados': afect, 'relevancia': rel,
+            'datos': {'artista': artista, 'ciudad': ciudad, 'recinto': ev['recinto'], 'evento': ev['nombre']},
+        }):
+            creados += 1
+    diag['nuevos'] = creados
+    _dsc_meta(conn, 'eventos_diag', json.dumps(diag))
+    conn.commit()
     return creados
 
 

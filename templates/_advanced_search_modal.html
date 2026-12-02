@@ -37,7 +37,7 @@
         <button type="button" class="asc-capsule" onclick="AdvancedSearch.toggle(this)">Calidad</button>
         <div class="asc-values">
           {% for q in ADV_QUALITY_OPTIONS %}
-          <button type="button" class="asc-value" data-value="{{ q }}" onclick="AdvancedSearch.pick(this)">{{ q }}</button>
+          <button type="button" class="asc-value" data-value="{{ q }}" onclick="AdvancedSearch.pick(this)">{{ CALIDAD_LABELS.get(q, q) }}</button>
           {% endfor %}
         </div>
       </div>
@@ -98,7 +98,7 @@
         <button type="button" class="asc-capsule" onclick="AdvancedSearch.toggle(this)">Categoría Letra</button>
         <div class="asc-values">
           {% for tema, count in temas %}
-          <button type="button" class="asc-value" data-value="{{ tema }}" onclick="AdvancedSearch.pick(this)">{{ tema }} <small>{{ count }}</small></button>
+          <button type="button" class="asc-value" data-value="{{ tema }}" onclick="AdvancedSearch.pick(this)">{{ TEMA_LABELS.get(tema|lower, tema) }} <small>{{ count }}</small></button>
           {% endfor %}
         </div>
       </div>
