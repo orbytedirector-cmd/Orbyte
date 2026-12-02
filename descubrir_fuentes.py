@@ -247,10 +247,25 @@ _CIUDAD_DE_COMUNA = {
 }
 
 
-def ciudad_descubrir(ciudad_api):
+# Recintos conocidos (Ticketmaster a veces no trae la ciudad del recinto).
+_RECINTOS_SANTIAGO = ('estadio nacional', 'movistar arena', 'caupolican', 'bicentenario', 'monumental',
+                      'san carlos de apoquindo', 'parque o\'higgins', 'parque ohiggins', 'club hipico',
+                      'espacio riesco', 'teatro coliseo', 'teatro municipal', 'gran arena monticello',
+                      'hipodromo', 'teatro oriente', 'blondie', 'chocolate')
+
+
+def ciudad_descubrir(ciudad_api, recinto=''):
+    """Ciudad de Descubrir para un recital. 01-12-2026: Ticketmaster Chile a
+    veces viene sin ciudad (y sin recinto): se deduce del recinto y, si no hay
+    nada, queda Santiago, donde se hacen casi todos los de Ticketmaster."""
     n = normalizar(ciudad_api)
     if not n:
-        return ''
+        r = normalizar(recinto)
+        if r and not any(x in r for x in _RECINTOS_SANTIAGO):
+            for comuna, ciudad in _CIUDAD_DE_COMUNA.items():
+                if comuna in r:
+                    return ciudad
+        return 'Santiago'
     if n in _GRAN_SANTIAGO:
         return 'Santiago'
     return _CIUDAD_DE_COMUNA.get(n, str(ciudad_api).strip())

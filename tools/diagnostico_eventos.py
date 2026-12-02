@@ -50,7 +50,7 @@ def main():
         print(f'2. Recitales de música en Chile según Ticketmaster: {len(eventos)}' + (f'  (error: {err})' if err else ''))
         hoy = date.today().isoformat()
         limite = (date.today() + timedelta(days=120)).isoformat()
-        por_ciudad = collections.Counter(f.ciudad_descubrir(e['ciudad']) or '(sin ciudad)' for e in eventos)
+        por_ciudad = collections.Counter((f.ciudad_descubrir(e['ciudad'], e['recinto']) + ('' if e['ciudad'] else ' (deducida)')) for e in eventos)
         for ciudad, n in por_ciudad.most_common(12):
             print(f'     {ciudad}: {n}')
         nombres = {f.normalizar(r['name']) for r in con.execute('SELECT name FROM artists')}
