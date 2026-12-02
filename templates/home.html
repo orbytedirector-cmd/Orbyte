@@ -50,8 +50,8 @@
   </p>
   <div class="quality-grid">
     {% set led_meta = {
-      'yellow':  {'name': 'PCM CD Quality',    'detail': '44.1 / 48 kHz',                          'codecs': 'FLAC · WAV · AIFF'},
-      'white':   {'name': 'PCM Hi-Res',         'detail': '88.2 · 96 · 176.4 · 192 · 352.8 · 384 kHz', 'codecs': 'FLAC · WAV Hi-Res'},
+      'yellow':  {'name': 'CD Quality',        'detail': '44.1 / 48 kHz',                          'codecs': 'FLAC · WAV · AIFF'},
+      'white':   {'name': 'Hi-Res',             'detail': '88.2 · 96 · 176.4 · 192 · 352.8 · 384 kHz', 'codecs': 'FLAC · WAV Hi-Res'},
       'cyan':    {'name': 'DSD 64 / DSD 128',   'detail': '2.822 / 5.644 MHz',                      'codecs': 'DSF · DFF · ISO'},
       'red':     {'name': 'DSD 256',            'detail': '11.289 MHz',                             'codecs': 'DSF · DFF'},
       'green':   {'name': 'MQA',                'detail': 'Master Quality Authenticated',           'codecs': 'FLAC MQA'},
@@ -177,7 +177,7 @@
   <h2 class="section-title">Tema Lírico</h2>
   <div class="tema-chips">
     {% for tema, count in temas %}
-    <a href="/tema/{{ tema }}" class="tema-chip">{{ tema }} <span class="tema-count">{{ count }}</span></a>
+    <a href="/tema/{{ tema }}" class="tema-chip">{{ TEMA_LABELS.get(tema|lower, tema) }} <span class="tema-count">{{ count }}</span></a>
     {% endfor %}
   </div>
 </div>
