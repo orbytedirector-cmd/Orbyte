@@ -15811,7 +15811,7 @@ def _dsc_item_json(conn, it, yo=None, admin=False):
     out = {'id': it['id'], 'tipo': it['tipo'], 'titulo': it['titulo'], 'texto': it['texto'] or '',
            'imagen': it['imagen'] or '', 'enlace': it['enlace'] or '', 'fecha': it['fecha'],
            'en_orbyte': bool(it['en_orbyte']), 'album_id': it['album_id'], 'artista_id': it['artista_id'],
-           'artista': d.get('artista'), 'ciudad': d.get('ciudad'), 'recinto': d.get('recinto'),
+           'artista': d.get('artista'), 'ciudad': d.get('ciudad'), 'recinto': d.get('recinto'), 'evento': d.get('evento'),
            'lista': d.get('lista') or [], 'fuente': d.get('fuente'), 'puede_pedir': _dsc_puede_pedir(it),
            'cuando': _dsc_cuando(it['fecha']) if it['tipo'] == 'efemeride' else None}
     if yo is not None and out['puede_pedir'] and d.get('pedido_clave'):
