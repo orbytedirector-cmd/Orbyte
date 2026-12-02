@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Diagnóstico de los eventos de Descubrir (01-12-2026).
+"""Diagnóstico de los eventos de Descubrir (01-12-2026; por ticketera desde el 02-12-2026).
 
-Muestra, sin imprimir nunca la clave:
-  1. si TICKETMASTER_API_KEY está en el .env,
-  2. cuántos recitales de música devuelve hoy Ticketmaster para Chile, por ciudad,
-  3. cuántos son de artistas de la biblioteca,
-  4. qué pasó en la última recolección (descubrir_meta 'eventos_diag'),
-  5. los eventos guardados en Descubrir por estado (borrador/aprobado/publicado).
+Muestra, sin imprimir nunca claves:
+  1. qué trae HOY cada fuente (Ticketmaster, Puntoticket, Ticketplus, Passline): recitales leídos, cuántos son de
+     artistas de la biblioteca y algunos de ejemplo;
+  2. qué pasó en la última recolección, por fuente (descubrir_meta 'eventos_diag');
+  3. los eventos guardados en Descubrir por estado y por fuente.
 
 Uso (desde ~/Documentos/Orbyte-login):
-  python3 tools/diagnostico_eventos.py
+  python3 tools/diagnostico_eventos.py              # todo (lee las 4 fuentes, ~15 s con las pausas)
+  python3 tools/diagnostico_eventos.py --sin-red    # solo 2 y 3
 """
 import collections
 import json
@@ -37,30 +37,47 @@ def cargar_env():
 def main():
     cargar_env()
     import descubrir_fuentes as f
-
-    clave = f.claves()['ticketmaster']
-    print('1. Clave de Ticketmaster en .env:', 'sí' if clave else 'NO (sin ella no se buscan eventos)')
+    import descubrir_ticketeras as t
 
     con = sqlite3.connect(os.path.join(RAIZ, 'music.db'))
     con.row_factory = sqlite3.Row
+    por_nombre = {f.normalizar(r['name']): r['id'] for r in con.execute('SELECT id, name FROM artists')}
+    hoy = date.today().isoformat()
+    limite = (date.today() + timedelta(days=120)).isoformat()
 
-    if clave:
-        eventos = f.ticketmaster_eventos_pais(clave)
-        err = f.ultimo_error.get('ticketmaster')
-        print(f'2. Recitales de música en Chile según Ticketmaster: {len(eventos)}' + (f'  (error: {err})' if err else ''))
-        hoy = date.today().isoformat()
-        limite = (date.today() + timedelta(days=120)).isoformat()
-        por_ciudad = collections.Counter((f.ciudad_descubrir(e['ciudad'], e['recinto']) + ('' if e['ciudad'] else ' (deducida)')) for e in eventos)
-        for ciudad, n in por_ciudad.most_common(12):
-            print(f'     {ciudad}: {n}')
-        nombres = {f.normalizar(r['name']) for r in con.execute('SELECT name FROM artists')}
-        propios = [e for e in eventos if e['fecha'] and hoy <= e['fecha'] <= limite
-                   and any(f.normalizar(a) in nombres for a in e['artistas'] + [e['nombre']])]
-        print(f'3. De artistas de la biblioteca (próximos 120 días): {len(propios)}')
-        for e in propios[:15]:
-            print(f'     {e["fecha"]}  {e["nombre"][:60]}  ·  {e["recinto"][:30]} ({e["ciudad"]})')
-    else:
-        print('2-3. (se saltan sin clave)')
+    if '--sin-red' not in sys.argv:
+        print('1. Lo que trae hoy cada fuente (próximos 120 días):')
+        clave = f.claves()['ticketmaster']
+        fuentes = []
+        if clave:
+            def tm():
+                return f.ticketmaster_eventos_pais(clave)
+
+            def artista_tm(ev):
+                return next((por_nombre[n] for n in (f.normalizar(a) for a in ev['artistas'] + [ev['nombre']])
+                             if n in por_nombre), None)
+            fuentes.append(('Ticketmaster', tm, artista_tm))
+        else:
+            print('   Ticketmaster: falta TICKETMASTER_API_KEY en el .env')
+        for nombre, leer in t.FUENTES:
+            fuentes.append((nombre, leer, lambda ev: t.artista_de(ev, por_nombre)))
+        for nombre, leer, artista in fuentes:
+            try:
+                evs = leer()
+            except Exception as e:  # noqa: BLE001
+                print(f'   {nombre}: falló ({type(e).__name__}: {e})')
+                continue
+            err = f.ultimo_error.get(nombre.lower())
+            en_plazo = [e for e in evs if e.get('fecha') and hoy <= e['fecha'] <= limite]
+            propios = [(e, artista(e)) for e in en_plazo]
+            propios = [(e, a) for e, a in propios if a]
+            print(f'   {nombre}: {len(evs)} leídos, {len(en_plazo)} en plazo, {len(propios)} de la biblioteca'
+                  + (f'  (error: {err})' if err else ''))
+            if evs and not en_plazo:
+                print('      (ninguno con fecha legible: puede que la ticketera cambió su sitio)')
+            for e, _ in propios[:8]:
+                ciudad = t.ciudad_evento(e) if nombre != 'Ticketmaster' else f.ciudad_descubrir(e['ciudad'], e['recinto'])
+                print(f'      {e["fecha"]}  {e["nombre"][:55]}  ·  {e["recinto"][:30]} ({ciudad})')
 
     try:
         row = con.execute("SELECT v FROM descubrir_meta WHERE k='eventos_diag'").fetchone()
@@ -68,22 +85,33 @@ def main():
         row = None
     if row:
         d = json.loads(row['v'])
-        print(f'4. Última recolección ({d.get("cuando", "?")}): en Chile {d.get("en_chile")}, en plazo {d.get("en_plazo")}, '
-              f'de la biblioteca {d.get("de_la_biblioteca")}, nuevos {d.get("nuevos")}'
-              + (f', error: {d["error"]}' if d.get('error') else ''))
+        print(f'2. Última recolección ({d.get("cuando", "?")}), nuevos en total: {d.get("nuevos", "?")}')
+        for nombre, x in (d.get('fuentes') or {}).items():
+            if 'en_chile' in x:
+                print(f'   {nombre}: leídos {x["en_chile"]}, en plazo {x["en_plazo"]}, de la biblioteca '
+                      f'{x["de_la_biblioteca"]}, repetidos {x["repetidos"]}, nuevos {x["nuevos"]}'
+                      + (f', error: {x["error"]}' if x.get('error') else ''))
+            else:
+                print(f'   {nombre}: {x.get("error", "")}')
+        if 'fuentes' not in d:
+            print('   (registro anterior a las ticketeras: «Recolectar ahora» en el Editor de Descubrir)')
     else:
-        print('4. Última recolección: todavía no hay registro (corre a diario; o «Recolectar ahora» en el Editor de Descubrir)')
+        print('2. Última recolección: todavía no hay registro («Recolectar ahora» en el Editor de Descubrir)')
 
     try:
-        filas = con.execute("SELECT estado, COUNT(*) c FROM descubrir_items WHERE tipo='evento' GROUP BY estado").fetchall()
+        filas = con.execute("SELECT estado, datos_json FROM descubrir_items WHERE tipo='evento'").fetchall()
     except sqlite3.OperationalError:
         filas = []
     if filas:
-        print('5. Eventos guardados en Descubrir: ' + ', '.join(f'{r["estado"]} {r["c"]}' for r in filas))
-        if not any(r['estado'] == 'publicado' for r in filas):
-            print('     Ninguno publicado: los borradores se aprueban en el Editor de Descubrir (Admin).')
+        por_estado = collections.Counter(r['estado'] for r in filas)
+        por_fuente = collections.Counter((json.loads(r['datos_json'] or '{}').get('fuente') or 'Ticketmaster')
+                                         for r in filas)
+        print('3. Eventos guardados: ' + ', '.join(f'{k} {v}' for k, v in por_estado.items())
+              + '  ·  por fuente: ' + ', '.join(f'{k} {v}' for k, v in por_fuente.items()))
+        if not por_estado.get('publicado'):
+            print('   Ninguno publicado: los borradores se aprueban en el Editor de Descubrir (Admin).')
     else:
-        print('5. Eventos guardados en Descubrir: ninguno')
+        print('3. Eventos guardados: ninguno')
 
 
 if __name__ == '__main__':

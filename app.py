@@ -15502,50 +15502,80 @@ def _dsc_recolectar_efemerides(conn, lote, favs):
 
 
 def _dsc_recolectar_eventos(conn, hoy, lote, favs):
-    """Recitales en Chile de artistas de la biblioteca (Ticketmaster).
-    01-12-2026: se pide todo el país de una vez y la ciudad sale del recinto
-    (antes city=Santiago dejaba afuera Ñuñoa, La Florida, etc.). Lo que pasó
-    en cada vuelta queda en descubrir_meta 'eventos_diag' (lo muestra
-    tools/diagnostico_eventos.py)."""
-    clave = _dsc_fuentes.claves()['ticketmaster']
-    diag = {'clave': bool(clave), 'en_chile': 0, 'en_plazo': 0, 'de_la_biblioteca': 0, 'nuevos': 0,
-            'error': '', 'cuando': _dsc_iso(_dsc_ahora())}
-    if not clave:
-        _dsc_meta(conn, 'eventos_diag', json.dumps(diag))
-        conn.commit()
-        return 0
+    """Recitales en Chile de artistas de la biblioteca: Ticketmaster (API) y, desde el 02-12-2026, las carteleras
+    públicas de Puntoticket, Ticketplus y Passline (descubrir_ticketeras). Un mismo recital (mismo artista y fecha)
+    se guarda una sola vez, con el enlace de la primera ticketera que lo trae. Lo que pasó con cada fuente queda en
+    descubrir_meta 'eventos_diag' (lo muestra tools/diagnostico_eventos.py)."""
+    import descubrir_ticketeras as _dsc_tick
     por_nombre = {_dsc_fuentes.normalizar(r['name']): r['id'] for r in conn.execute('SELECT id, name FROM artists')}
     limite = (hoy + timedelta(days=120)).isoformat()
+    ya = {(r['artista_id'], r['fecha']) for r in conn.execute(
+        "SELECT artista_id, fecha FROM descubrir_items WHERE tipo='evento'")}
+    diag = {'cuando': _dsc_iso(_dsc_ahora()), 'fuentes': {}}
     creados = 0
-    _dsc_paso('Eventos en Chile')
-    eventos = _dsc_fuentes.ticketmaster_eventos_pais(clave)
-    diag['en_chile'] = len(eventos)
-    diag['error'] = _dsc_fuentes.ultimo_error.get('ticketmaster', '')
-    for ev in eventos:
-        if not ev['fecha'] or not (hoy.isoformat() <= ev['fecha'] <= limite):
-            continue
-        diag['en_plazo'] += 1
-        aid = next((por_nombre[n] for n in (_dsc_fuentes.normalizar(a) for a in ev['artistas'] + [ev['nombre']])
-                    if n in por_nombre), None)
-        if not aid:
-            continue
-        diag['de_la_biblioteca'] += 1
-        ciudad = _dsc_fuentes.ciudad_descubrir(ev['ciudad'], ev['recinto'])
+
+    def guardar(ev, aid, fuente):
+        nonlocal creados
+        clave_fuente = {'Ticketmaster': 'tm', 'Puntoticket': 'pt', 'Ticketplus': 'tp', 'Passline': 'pl'}[fuente]
+        ciudad = _dsc_tick.ciudad_evento(ev) if fuente != 'Ticketmaster' else \
+            _dsc_fuentes.ciudad_descubrir(ev['ciudad'], ev['recinto'])
         artista = conn.execute('SELECT name FROM artists WHERE id=?', (aid,)).fetchone()['name']
         afect = len(favs.get(aid, ()))
         dias_falta = (datetime.strptime(ev['fecha'], '%Y-%m-%d').date() - hoy).days
         rel = 45 + afect * 20 + math.log10(_dsc_popularidad(conn, aid) + 1) * 4 + max(0, 20 - dias_falta / 3)
         if _dsc_crear(conn, {
-            'clave': f'evt:tm:{ev["id"]}', 'tipo': 'evento', 'semana': lote,
+            'clave': f'evt:{clave_fuente}:{ev["id"]}', 'tipo': 'evento', 'semana': lote,
             'titulo': f'{artista} en {ciudad}',
             'texto': f'{ev["nombre"]} · {_dsc_fecha_txt(ev["fecha"])}' + (f' · {ev["recinto"]}' if ev['recinto'] else ''),
             'imagen': ev['imagen'], 'enlace': ev['enlace'], 'fecha': ev['fecha'], 'artista_id': aid,
             'album_id': None, 'en_orbyte': 1, 'afectados': afect, 'relevancia': rel,
-            'datos': {'artista': artista, 'ciudad': ciudad, 'recinto': ev['recinto'], 'evento': ev['nombre']},
+            'datos': {'artista': artista, 'ciudad': ciudad, 'recinto': ev['recinto'], 'evento': ev['nombre'],
+                      'fuente': fuente},
         }):
             creados += 1
+            return True
+        return False
+
+    def procesar(fuente, eventos, buscar_artista):
+        d = {'en_chile': len(eventos), 'en_plazo': 0, 'de_la_biblioteca': 0, 'repetidos': 0, 'nuevos': 0,
+             'error': _dsc_fuentes.ultimo_error.get(fuente.lower(), '')}
+        for ev in eventos:
+            if not ev.get('fecha') or not (hoy.isoformat() <= ev['fecha'] <= limite):
+                continue
+            d['en_plazo'] += 1
+            aid = buscar_artista(ev)
+            if not aid:
+                continue
+            d['de_la_biblioteca'] += 1
+            if (aid, ev['fecha']) in ya:
+                d['repetidos'] += 1
+                continue
+            ya.add((aid, ev['fecha']))
+            if guardar(ev, aid, fuente):
+                d['nuevos'] += 1
+        diag['fuentes'][fuente] = d
+
+    clave = _dsc_fuentes.claves()['ticketmaster']
+    if clave:
+        _dsc_paso('Eventos: Ticketmaster')
+
+        def artista_tm(ev):
+            return next((por_nombre[n] for n in (_dsc_fuentes.normalizar(a) for a in ev['artistas'] + [ev['nombre']])
+                         if n in por_nombre), None)
+        procesar('Ticketmaster', _dsc_fuentes.ticketmaster_eventos_pais(clave), artista_tm)
+    else:
+        diag['fuentes']['Ticketmaster'] = {'error': 'falta TICKETMASTER_API_KEY en el .env'}
+    for fuente, leer in _dsc_tick.FUENTES:
+        _dsc_paso(f'Eventos: {fuente}')
+        try:
+            eventos = leer()
+        except Exception as e:  # noqa: BLE001 - una ticketera que cambió su sitio no frena a las demás
+            app.logger.exception(f'[descubrir] {fuente}: {e}')
+            _dsc_fuentes.ultimo_error[fuente.lower()] = f'{type(e).__name__}: {e}'[:200]
+            eventos = []
+        procesar(fuente, eventos, lambda ev: _dsc_tick.artista_de(ev, por_nombre))
     diag['nuevos'] = creados
-    _dsc_meta(conn, 'eventos_diag', json.dumps(diag))
+    _dsc_meta(conn, 'eventos_diag', json.dumps(diag, ensure_ascii=False))
     conn.commit()
     return creados
 
@@ -15952,7 +15982,8 @@ def api_v1_admin_descubrir_borradores():
                            'ultima': _dsc_meta(conn, 'ultima_recoleccion'), 'creados': _dsc_estado['creados'],
                            'errores': dict(_dsc_fuentes.ultimo_error),
                            'fuentes': {'Deezer': True, 'MusicBrainz': True, 'Wikimedia': True,
-                                       'Ticketmaster': bool(claves['ticketmaster']), 'Last.fm': bool(claves['lastfm'])}},
+                                       'Ticketmaster': bool(claves['ticketmaster']), 'Last.fm': bool(claves['lastfm']),
+                                       'Puntoticket': True, 'Ticketplus': True, 'Passline': True}},
         })
     finally:
         conn.close()

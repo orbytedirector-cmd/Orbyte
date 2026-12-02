@@ -233,6 +233,7 @@ def ticketmaster_eventos_pais(clave, paginas=5):
 
 # Comunas → ciudad de Descubrir (lo que no calza queda con su propio nombre).
 _GRAN_SANTIAGO = {
+    'santiago centro', 'barrio bellavista', 'bellavista', 'san miguel', 'penaflor', 'pirque', 'buin',
     'santiago', 'nunoa', 'providencia', 'las condes', 'vitacura', 'lo barnechea', 'la reina', 'penalolen', 'macul',
     'la florida', 'puente alto', 'san miguel', 'san joaquin', 'estacion central', 'maipu', 'cerrillos', 'pudahuel',
     'quilicura', 'huechuraba', 'recoleta', 'independencia', 'conchali', 'renca', 'quinta normal', 'lo prado',
