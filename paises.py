@@ -367,3 +367,100 @@ def guardar(con, artist_id, codigo, fuente, mbid=None):
     con.execute('UPDATE artists SET nationality=?, country_code=?, mb_artist_id=COALESCE(?, mb_artist_id), '
                 'nationality_source=? WHERE id=?',
                 (pais or SIN_PAIS, (codigo or '').lower() or None, mbid, fuente, artist_id))
+
+
+# ------------------------------------------------------------------ nombres en español y regiones (03-12-2026)
+# Para «País de origen» en Home y en la Búsqueda avanzada: la base guarda el nombre en inglés (PAISES); esto es
+# solo lo que se muestra.
+PAISES_ES = {
+    'ad': 'Andorra', 'ae': 'Emiratos Árabes Unidos', 'af': 'Afganistán', 'ag': 'Antigua y Barbuda',
+    'ai': 'Anguila', 'al': 'Albania', 'am': 'Armenia', 'ao': 'Angola', 'aq': 'Antártida', 'ar': 'Argentina',
+    'as': 'Samoa Americana', 'at': 'Austria', 'au': 'Australia', 'aw': 'Aruba', 'ax': 'Islas Åland',
+    'az': 'Azerbaiyán', 'ba': 'Bosnia y Herzegovina', 'bb': 'Barbados', 'bd': 'Bangladés', 'be': 'Bélgica',
+    'bf': 'Burkina Faso', 'bg': 'Bulgaria', 'bh': 'Baréin', 'bi': 'Burundi', 'bj': 'Benín',
+    'bl': 'San Bartolomé', 'bm': 'Bermudas', 'bn': 'Brunéi', 'bo': 'Bolivia', 'bq': 'Caribe Neerlandés',
+    'br': 'Brasil', 'bs': 'Bahamas', 'bt': 'Bután', 'bv': 'Isla Bouvet', 'bw': 'Botsuana', 'by': 'Bielorrusia',
+    'bz': 'Belice', 'ca': 'Canadá', 'cc': 'Islas Cocos', 'cd': 'República Democrática del Congo',
+    'cf': 'República Centroafricana', 'cg': 'República del Congo', 'ch': 'Suiza', 'ci': 'Costa de Marfil',
+    'ck': 'Islas Cook', 'cl': 'Chile', 'cm': 'Camerún', 'cn': 'China', 'co': 'Colombia', 'cr': 'Costa Rica',
+    'cu': 'Cuba', 'cv': 'Cabo Verde', 'cw': 'Curazao', 'cx': 'Isla de Navidad', 'cy': 'Chipre',
+    'cz': 'Chequia', 'de': 'Alemania', 'dj': 'Yibuti', 'dk': 'Dinamarca', 'dm': 'Dominica',
+    'do': 'República Dominicana', 'dz': 'Argelia', 'ec': 'Ecuador', 'ee': 'Estonia', 'eg': 'Egipto',
+    'eh': 'Sahara Occidental', 'er': 'Eritrea', 'es': 'España', 'et': 'Etiopía', 'fi': 'Finlandia', 'fj': 'Fiyi',
+    'fk': 'Islas Malvinas', 'fm': 'Micronesia', 'fo': 'Islas Feroe', 'fr': 'Francia', 'ga': 'Gabón',
+    'gb': 'Reino Unido', 'gd': 'Granada', 'ge': 'Georgia', 'gf': 'Guayana Francesa', 'gg': 'Guernsey',
+    'gh': 'Ghana', 'gi': 'Gibraltar', 'gl': 'Groenlandia', 'gm': 'Gambia', 'gn': 'Guinea', 'gp': 'Guadalupe',
+    'gq': 'Guinea Ecuatorial', 'gr': 'Grecia', 'gs': 'Georgia del Sur', 'gt': 'Guatemala', 'gu': 'Guam',
+    'gw': 'Guinea-Bisáu', 'gy': 'Guyana', 'hk': 'Hong Kong', 'hm': 'Islas Heard y McDonald', 'hn': 'Honduras',
+    'hr': 'Croacia', 'ht': 'Haití', 'hu': 'Hungría', 'id': 'Indonesia', 'ie': 'Irlanda', 'il': 'Israel',
+    'im': 'Isla de Man', 'in': 'India', 'io': 'Territorio Británico del Océano Índico', 'iq': 'Irak', 'ir': 'Irán',
+    'is': 'Islandia', 'it': 'Italia', 'je': 'Jersey', 'jm': 'Jamaica', 'jo': 'Jordania', 'jp': 'Japón',
+    'ke': 'Kenia', 'kg': 'Kirguistán', 'kh': 'Camboya', 'ki': 'Kiribati', 'km': 'Comoras',
+    'kn': 'San Cristóbal y Nieves', 'kp': 'Corea del Norte', 'kr': 'Corea del Sur', 'kw': 'Kuwait',
+    'ky': 'Islas Caimán', 'kz': 'Kazajistán', 'la': 'Laos', 'lb': 'Líbano', 'lc': 'Santa Lucía',
+    'li': 'Liechtenstein', 'lk': 'Sri Lanka', 'lr': 'Liberia', 'ls': 'Lesoto', 'lt': 'Lituania',
+    'lu': 'Luxemburgo', 'lv': 'Letonia', 'ly': 'Libia', 'ma': 'Marruecos', 'mc': 'Mónaco', 'md': 'Moldavia',
+    'me': 'Montenegro', 'mf': 'San Martín', 'mg': 'Madagascar', 'mh': 'Islas Marshall', 'mk': 'Macedonia del Norte',
+    'ml': 'Malí', 'mm': 'Birmania', 'mn': 'Mongolia', 'mo': 'Macao', 'mp': 'Islas Marianas del Norte',
+    'mq': 'Martinica', 'mr': 'Mauritania', 'ms': 'Montserrat', 'mt': 'Malta', 'mu': 'Mauricio', 'mv': 'Maldivas',
+    'mw': 'Malaui', 'mx': 'México', 'my': 'Malasia', 'mz': 'Mozambique', 'na': 'Namibia', 'nc': 'Nueva Caledonia',
+    'ne': 'Níger', 'nf': 'Isla Norfolk', 'ng': 'Nigeria', 'ni': 'Nicaragua', 'nl': 'Países Bajos', 'no': 'Noruega',
+    'np': 'Nepal', 'nr': 'Nauru', 'nu': 'Niue', 'nz': 'Nueva Zelanda', 'om': 'Omán', 'pa': 'Panamá', 'pe': 'Perú',
+    'pf': 'Polinesia Francesa', 'pg': 'Papúa Nueva Guinea', 'ph': 'Filipinas', 'pk': 'Pakistán', 'pl': 'Polonia',
+    'pm': 'San Pedro y Miquelón', 'pn': 'Islas Pitcairn', 'pr': 'Puerto Rico', 'ps': 'Palestina', 'pt': 'Portugal',
+    'pw': 'Palaos', 'py': 'Paraguay', 'qa': 'Catar', 're': 'Reunión', 'ro': 'Rumania', 'rs': 'Serbia',
+    'ru': 'Rusia', 'rw': 'Ruanda', 'sa': 'Arabia Saudita', 'sb': 'Islas Salomón', 'sc': 'Seychelles',
+    'sd': 'Sudán', 'se': 'Suecia', 'sg': 'Singapur', 'sh': 'Santa Elena', 'si': 'Eslovenia',
+    'sj': 'Svalbard y Jan Mayen', 'sk': 'Eslovaquia', 'sl': 'Sierra Leona', 'sm': 'San Marino', 'sn': 'Senegal',
+    'so': 'Somalia', 'sr': 'Surinam', 'ss': 'Sudán del Sur', 'st': 'Santo Tomé y Príncipe', 'sv': 'El Salvador',
+    'sx': 'Sint Maarten', 'sy': 'Siria', 'sz': 'Esuatini', 'tc': 'Islas Turcas y Caicos', 'td': 'Chad',
+    'tf': 'Territorios Australes Franceses', 'tg': 'Togo', 'th': 'Tailandia', 'tj': 'Tayikistán', 'tk': 'Tokelau',
+    'tl': 'Timor Oriental', 'tm': 'Turkmenistán', 'tn': 'Túnez', 'to': 'Tonga', 'tr': 'Turquía',
+    'tt': 'Trinidad y Tobago', 'tv': 'Tuvalu', 'tw': 'Taiwán', 'tz': 'Tanzania', 'ua': 'Ucrania', 'ug': 'Uganda',
+    'um': 'Islas Ultramarinas de EE. UU.', 'us': 'Estados Unidos', 'uy': 'Uruguay', 'uz': 'Uzbekistán',
+    'va': 'Ciudad del Vaticano', 'vc': 'San Vicente y las Granadinas', 've': 'Venezuela',
+    'vg': 'Islas Vírgenes Británicas', 'vi': 'Islas Vírgenes de EE. UU.', 'vn': 'Vietnam', 'vu': 'Vanuatu',
+    'wf': 'Wallis y Futuna', 'ws': 'Samoa', 'xk': 'Kosovo', 'ye': 'Yemen', 'yt': 'Mayotte', 'za': 'Sudáfrica',
+    'zm': 'Zambia', 'zw': 'Zimbabue',
+}
+
+# Regiones del prefiltro de «País de origen». Un país puede estar en más de una (España: Habla hispana y Europa).
+REGIONES = (
+    ('latam', 'Latinoamérica'), ('hispana', 'Habla hispana'), ('norteamerica', 'Norteamérica'),
+    ('caribe', 'Caribe'), ('europa', 'Europa'), ('asia', 'Asia'), ('oceania', 'Oceanía'), ('africa', 'África'),
+)
+_LATAM = set('ar bo br bz cl co cr cu do ec gf gt gy hn ht mx ni pa pe pr py sr sv uy ve'.split())
+_CARIBE = set('ag ai aw bb bl bm bq bs cu cw dm do gd gp ht jm kn ky lc mf mq ms pr sx tc tt vc vg vi'.split())
+_HISPANA = set('ar bo cl co cr cu do ec sv gt hn mx ni pa py pe pr uy ve es gq'.split())
+_NORTEAMERICA = set('us ca gl pm'.split())
+_EUROPA = set(('ad al at ax ba be bg by ch cy cz de dk ee es fi fo fr gb gg gi gr hr hu ie im is it je li lt lu lv '
+               'mc md me mk mt nl no pl pt ro rs ru se si sj sk sm ua va xk').split())
+_OCEANIA = set('as au ck fj fm gu ki mh mp nc nf nr nu nz pf pg pn pw sb tk to tv um vu wf ws'.split())
+_AFRICA = set(('ao bf bi bj bw cd cf cg ci cm cv dj dz eg eh er et ga gh gm gn gq gw ke km lr ls ly ma mg ml mr mu '
+               'mw mz na ne ng re rw sc sd sh sl sn so ss st sz td tg tn tz ug yt za zm zw').split())
+_ASIA = set(('ae af am az bd bh bn bt cn ge hk id il in iq ir jo jp kg kh kp kr kw kz la lb lk mm mn mo mv my np om '
+             'ph pk ps qa sa sg sy th tj tl tm tr tw uz vn ye').split())
+
+
+def regiones_de(iso):
+    iso = (iso or '').lower()
+    out = []
+    for clave, conjunto in (('latam', _LATAM), ('hispana', _HISPANA), ('norteamerica', _NORTEAMERICA),
+                            ('caribe', _CARIBE), ('europa', _EUROPA), ('asia', _ASIA), ('oceania', _OCEANIA), ('africa', _AFRICA)):
+        if iso in conjunto:
+            out.append(clave)
+    return out
+
+
+def nombre_es(nombre_en):
+    """'Spain' → 'España' (si no se conoce, el mismo nombre)."""
+    iso = COUNTRY_ISO.get(nombre_en or '')
+    return PAISES_ES.get(iso, nombre_en) if iso else (nombre_en or '')
+
+
+def pais_json(nombre_en, cantidad):
+    """Un país para las apps: el valor que filtra (nombre en inglés, como está en la base), su nombre en español,
+    el código ISO (bandera) y sus regiones."""
+    iso = COUNTRY_ISO.get(nombre_en or '') or ''
+    return {'value': nombre_en, 'count': cantidad, 'label': PAISES_ES.get(iso, nombre_en), 'iso': iso,
+            'regiones': regiones_de(iso)}
