@@ -113,6 +113,7 @@ def _user_fav_track_ids(conn, user_id):
 # unlike Unicode flag emoji which require Noto Color Emoji on Linux.
 # Tabla completa (250 países + nombres viejos de ciudades) en paises.py, compartida con la ingesta.
 from paises import COUNTRY_ISO  # noqa: E402
+import paises as _paises  # noqa: E402
 
 # Language code → ISO country code (language → representative country)
 LANG_ISO = {
@@ -2238,6 +2239,8 @@ DEFAULT_USER_SETTINGS = {
     # DSD128+ siempre transcodifica, Ticket 16) hasta que el motor de
     # audio del lado iOS use este valor para decidir distinto.
     'dac_max_dsd_tier': 'auto',
+    # 03-12-2026 — «Mi país» (ISO 3166-1 alfa-2): va primero en «País de origen» de Home.
+    'mi_pais': 'cl',
 }
 
 _DAC_DSD_TIERS = {'auto', 'dsd64', 'dsd128', 'dsd256'}
@@ -2324,14 +2327,29 @@ def api_v1_settings_update():
         else:
             errors['dac_max_dsd_tier'] = f'must be one of {sorted(_DAC_DSD_TIERS)}'
 
+    if 'mi_pais' in data:
+        v = data['mi_pais']
+        if isinstance(v, str) and v.lower() in _paises.PAISES:
+            current['mi_pais'] = v.lower()
+        else:
+            errors['mi_pais'] = 'must be an ISO 3166-1 alpha-2 country code'
+
     if errors:
         return jsonify({'error': 'validation_failed', 'details': errors}), 400
 
     conn = get_db_connection()
     try:
+        # 03-12-2026: se mezcla con lo guardado — antes se escribía solo lo de DEFAULT_USER_SETTINGS y se perdían
+        # otras claves del mismo JSON (la ciudad de Descubrir, por ejemplo).
+        row = conn.execute('SELECT settings_json FROM users WHERE id=?', (g.api_user['id'],)).fetchone()
+        try:
+            todo = json.loads(row['settings_json']) if row and row['settings_json'] else {}
+        except ValueError:
+            todo = {}
+        todo.update(current)
         conn.execute(
             'UPDATE users SET settings_json=? WHERE id=?',
-            (json.dumps(current), g.api_user['id'])
+            (json.dumps(todo), g.api_user['id'])
         )
         conn.commit()
     finally:
@@ -2794,6 +2812,19 @@ def _api_v1_filtered_albums(conn, filter_type, filter_value, page, sort, dir_, p
                        LEFT JOIN album_tipo atp ON atp.path=al.path
                        WHERE {_TIPO_SQL}=?'''
         return _paginate(conn, count_sql, [filter_value], data_sql, [filter_value], page, order, page_size=page_size)
+    if filter_type == 'pais':
+        # País de origen (03-12-2026): el del artista del álbum (artists.nationality, nombre en inglés)
+        count_sql = '''SELECT COUNT(*) FROM albums al JOIN artists ar ON al.artist_id=ar.id
+                       WHERE ar.nationality=?'''
+        data_sql = '''SELECT al.id, al.name, al.cover_path, al.primary_format, al.year,
+                              al.track_count, al.total_duration, al.artist_id,
+                              ar.name as artist_name, 'yellow' as album_led,
+                              COALESCE(apc.pop_score, 0) as pop_score
+                       FROM albums al
+                       JOIN artists ar ON al.artist_id=ar.id
+                       LEFT JOIN album_pop_cache apc ON apc.album_id=al.id
+                       WHERE ar.nationality=?'''
+        return _paginate(conn, count_sql, [filter_value], data_sql, [filter_value], page, order, page_size=page_size)
     if filter_type == 'led':
         count_sql = '''SELECT COUNT(DISTINCT al.id)
                        FROM albums al JOIN tracks t ON t.album_id=al.id
@@ -2854,6 +2885,13 @@ def api_v1_home_facets():
         lang_rows = conn.execute(
             'SELECT idioma, COUNT(*) as c FROM track_meta WHERE idioma IS NOT NULL AND idioma!="" GROUP BY idioma ORDER BY c DESC LIMIT 12'
         ).fetchall()
+        # País de origen (03-12-2026): álbumes por país del artista, con nombre en español, bandera y regiones.
+        pais_rows = conn.execute(
+            'SELECT ar.nationality AS n, COUNT(*) AS c FROM albums al JOIN artists ar ON al.artist_id=ar.id '
+            'WHERE ar.nationality IS NOT NULL AND ar.nationality!="" AND ar.nationality!="Unknown" '
+            'GROUP BY ar.nationality ORDER BY c DESC'
+        ).fetchall()
+        mi_pais = _settings_payload(g.api_user['id']).get('mi_pais') or 'cl'
         recent_raw = conn.execute('''
             SELECT al.id, al.name, al.cover_path, al.year, al.track_count, al.total_duration,
                    al.artist_id, ar.name as artist_name
@@ -2880,6 +2918,10 @@ def api_v1_home_facets():
             'genre':    [{'value': r['genre'], 'count': r['c']} for r in genre_rows],
             'all_genres': [{'value': r['genre'], 'count': r['c']} for r in all_genre_rows],
             'idioma':   [{'value': r['idioma'], 'count': r['c']} for r in lang_rows],
+            'pais':     [_paises.pais_json(r['n'], r['c']) for r in pais_rows],
+            'regiones_pais': [{'id': k, 'nombre': n} for k, n in _paises.REGIONES],
+            'mi_pais': mi_pais,
+            'mi_pais_nombre': _paises.PAISES_ES.get(mi_pais, mi_pais.upper()),
             'recent_albums': recent,
         })
     finally:
@@ -4918,7 +4960,7 @@ def api_v1_search_advanced_options():
         'genres_classic':   [{'value': v, 'count': c} for v, c in opts['all_genres']],
         'languages':        [{'value': v, 'count': c} for v, c in opts['languages']],
         'available_years':  opts['available_years'],
-        'nationalities':    [{'value': v, 'count': c} for v, c in opts['nationalities']],
+        'nationalities':    [_paises.pais_json(v, c) for v, c in opts['nationalities']],
         'quality_options':      QUALITY_OPTIONS,
         'popularity_buckets':   sorted(POP_BUCKETS.keys()),
         'energy_buckets':       list(ENERGY_BUCKETS.keys()),
@@ -8706,10 +8748,11 @@ def _advanced_search_options(conn):
     available_years = [r['year'] for r in conn.execute(
         'SELECT DISTINCT year FROM albums WHERE year IS NOT NULL ORDER BY year DESC').fetchall()]
 
+    # 03-12-2026: álbumes por país (antes artistas), para el umbral de «Otros» igual que Idioma
     nationalities = [(r['nationality'], r['c']) for r in conn.execute(
-        'SELECT nationality, COUNT(*) as c FROM artists '
-        'WHERE nationality IS NOT NULL AND nationality!="" '
-        'GROUP BY nationality ORDER BY c DESC').fetchall()]
+        'SELECT ar.nationality, COUNT(*) as c FROM albums al JOIN artists ar ON al.artist_id=ar.id '
+        'WHERE ar.nationality IS NOT NULL AND ar.nationality!="" AND ar.nationality!="Unknown" '
+        'GROUP BY ar.nationality ORDER BY c DESC').fetchall()]
 
     return dict(moods=moods, momentos=momentos, eras=eras, temas=temas,
                 genres_primary=genres_primary, genres=genres, languages=languages,
@@ -10186,7 +10229,7 @@ def _api_meta_tracks_payload(args, page_size=None):
     dir_       = args.get('dir',        'desc')
     intercalar = args.get('intercalar', '0') == '1'
 
-    ALLOWED_FIELDS = {'mood', 'momento', 'era', 'tema_lirico', 'tier', 'idioma', 'genre', 'led'}
+    ALLOWED_FIELDS = {'mood', 'momento', 'era', 'tema_lirico', 'tier', 'idioma', 'genre', 'led', 'pais'}
     if field not in ALLOWED_FIELDS or not value:
         return {'error': 'invalid field or value'}, 400
 
@@ -10219,6 +10262,11 @@ def _api_meta_tracks_payload(args, page_size=None):
             # tm.led=? que rompería contra una tabla sin esa columna.
             base_where  = _quality_color_sql('t') + '=?'
             base_params = (value,)
+        elif field == 'pais':
+            # 03-12-2026: país del artista del álbum (mismo criterio que la pestaña Álbumes)
+            # (alias pa_* para que _track_dedupe_condition no los re-prefije como dup_al/dup_ar)
+            base_where  = 't.album_id IN (SELECT pa_al.id FROM albums pa_al JOIN artists pa_ar ON pa_ar.id=pa_al.artist_id WHERE pa_ar.nationality=?)'
+            base_params = (value,)
         else:
             base_where  = f'tm.{field}=?'
             base_params = (value,)
@@ -10228,7 +10276,7 @@ def _api_meta_tracks_payload(args, page_size=None):
         # sus '?' necesitan su valor otra vez, en el mismo orden.
         full_params = base_params + base_params
 
-        if field in ('genre', 'led'):
+        if field in ('genre', 'led', 'pais'):
             # Mismo motivo que arriba: genre y led_color viven en 'tracks',
             # no en 'track_meta' — el COUNT tiene que arrancar desde tracks
             # con LEFT JOIN a track_meta, no un JOIN (inner) desde
