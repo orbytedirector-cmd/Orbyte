@@ -122,7 +122,7 @@
       <div id="tidal-pasos" hidden style="margin-top:.7rem">
         <div class="ayuda"><b>1.</b> Abre este enlace e inicia sesión con la cuenta de Tidal que quieres usar (en el computador o el celular):</div>
         <div style="margin:.35rem 0 .6rem"><a class="btn" id="tidal-enlace" href="#" target="_blank" rel="noopener noreferrer">Abrir el inicio de sesión de Tidal ↗</a></div>
-        <div class="ayuda"><b>2.</b> Terminarás en una página «Oops» de Tidal: es lo esperado. Copia la dirección completa de esa página (empieza con <span class="mono">https://tidal.com/android/login/auth?code=</span>) y pégala aquí. Tienes 15 minutos.</div>
+        <div class="ayuda"><b>2.</b> Después de iniciar sesión, Tidal te deja en una página de error («No se ha encontrado la página» u «Oops»): <b>es lo esperado, ahí está el código</b>. Copia la dirección completa desde la barra del navegador (empieza con <span class="mono">https://tidal.com/android/login/auth?code=</span>), vuelve a esta pestaña, pégala aquí y toca «Terminar». El código dura pocos minutos y sirve una sola vez.</div>
         <div class="fila-in" style="margin-top:.35rem">
           <input class="mono" type="text" id="tidal-url" placeholder="https://tidal.com/android/login/auth?code=…" autocomplete="off" spellcheck="false">
           <button type="button" class="btn oro" id="tidal-terminar">Terminar</button>
@@ -269,7 +269,7 @@ $c('tidal-conectar').onclick = async () => {
 $c('tidal-cancelar').onclick = () => { $c('tidal-pasos').hidden = true; $c('tidal-url').value = ''; };
 $c('tidal-terminar').onclick = async () => {
   const url = $c('tidal-url').value.trim(); const out = $c('tidal-res');
-  if (!url) { out.innerHTML = '<span class="mal">Pega la dirección de la página «Oops».</span>'; return; }
+  if (!url) { out.innerHTML = '<span class="mal">Pega la dirección de la página de error de Tidal («No se ha encontrado la página»).</span>'; return; }
   const b = $c('tidal-terminar'); b.disabled = true; out.textContent = 'Conectando y probando la calidad…';
   const d = await post('/api/cuentas/tidal/terminar', {url});
   b.disabled = false; $c('tidal-url').value = '';
