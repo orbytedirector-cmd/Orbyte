@@ -58,7 +58,7 @@ def renovar():
     except ImportError:
         return salida(ok=False, error='Este Python no tiene tidalapi (usa el de tidal-dl-ng)')
     if not PKCE.is_file():
-        return salida(ok=False, error='No hay sesión PKCE: créala con «tidal_calidad.py URL_ALBUM --login-pkce»')
+        return salida(ok=False, error='No hay sesión de Tidal: conéctala en Ingesta → Ajustes → Cuentas de tiendas')
     destino = token_tidal_dl_ng()
     if not destino:
         return salida(ok=False, error='No se encontró el token.json de tidal-dl-ng')
@@ -74,7 +74,7 @@ def renovar():
             raise RuntimeError('Tidal no aceptó el token renovado')
     except Exception as e:  # noqa: BLE001
         return salida(ok=False, error=f'La sesión PKCE expiró o fue revocada ({type(e).__name__}); '
-                                      'vuelve a crearla con «tidal_calidad.py URL_ALBUM --login-pkce»')
+                                      'vuelve a conectarla en Ingesta → Ajustes → Cuentas de tiendas')
     s.refresh_token = refresh
     s.save_session_to_file(PKCE)
     os.chmod(PKCE, 0o600)

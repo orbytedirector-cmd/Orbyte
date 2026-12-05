@@ -62,6 +62,7 @@ from . import reparar as reparar_mod
 from . import papelera as papelera_mod
 from . import eliminar as eliminar_mod
 from . import parche as parche_mod
+from . import cuentas as cuentas_mod
 import threading
 import traceback
 
@@ -133,6 +134,7 @@ def _papelera_bucle():
 
 
 threading.Thread(target=_papelera_bucle, name='papelera', daemon=True).start()
+cuentas_mod.iniciar(almacen.avisar)   # 05-12-2026: revisa las sesiones de Tidal y Qobuz
 try:            # los que se juntaron antes de que hubiera límite (llegaron a 274 / 78 GB)
     if almacen.ajustes().get('db_orbyte'):
         artistas_mod.podar_respaldos(almacen.ajustes()['db_orbyte'], log.info)
@@ -420,6 +422,7 @@ def api_bandeja():
                    ultimo_escaneo=est.get('ultimo_escaneo'), problema=est.get('problema_entrada'),
                    sueltos=est.get('sueltos', []), ahora=time.time(),
                    biblioteca_lista=procesador.biblioteca_lista(),
+                   cuentas_caidas=cuentas_mod.caidas(),
                    sin_leer=almacen.avisos_sin_leer())
 
 
@@ -1308,6 +1311,54 @@ def buscar_pagina():
 @app.route('/descargas')
 def descargas_pagina():
     return render_template('descargas.html', pagina='descargas')
+
+
+# ─────────────────────────── cuentas de tiendas (Ajustes) ───────────────────────────
+# Nunca devuelven tokens ni contraseñas.
+
+@app.route('/api/cuentas')
+def api_cuentas():
+    return jsonify(tidal=cuentas_mod.tidal_estado(), qobuz=cuentas_mod.qobuz_estado())
+
+
+@app.route('/api/cuentas/tidal/inicio', methods=['POST'])
+def api_cuentas_tidal_inicio():
+    return jsonify(cuentas_mod.tidal_inicio())
+
+
+@app.route('/api/cuentas/tidal/terminar', methods=['POST'])
+def api_cuentas_tidal_terminar():
+    d = request.get_json(silent=True) or {}
+    r = cuentas_mod.tidal_terminar(str(d.get('url') or '')[:4000])
+    if r.get('ok'):
+        almacen.avisar('info', 'Cuenta de Tidal conectada', r.get('email') or '')
+    return jsonify(r)
+
+
+@app.route('/api/cuentas/tidal/desconectar', methods=['POST'])
+def api_cuentas_tidal_desconectar():
+    r = cuentas_mod.tidal_desconectar()
+    almacen.avisar('info', 'Cuenta de Tidal desconectada', '')
+    return jsonify(r)
+
+
+@app.route('/api/cuentas/qobuz/guardar', methods=['POST'])
+def api_cuentas_qobuz_guardar():
+    d = request.get_json(silent=True) or {}
+    r = cuentas_mod.qobuz_guardar(d.get('modo'), str(d.get('usuario') or '')[:300], str(d.get('secreto') or '')[:4000])
+    if r.get('ok'):
+        almacen.avisar('info', 'Cuenta de Qobuz actualizada', r.get('email') or r.get('usuario') or '')
+    return jsonify(r)
+
+
+@app.route('/api/cuentas/qobuz/probar', methods=['POST'])
+def api_cuentas_qobuz_probar():
+    return jsonify(cuentas_mod.qobuz_estado(probar=True))
+
+
+@app.route('/api/cuentas/qobuz/borrar', methods=['POST'])
+def api_cuentas_qobuz_borrar():
+    return jsonify(cuentas_mod.qobuz_borrar())
 
 
 @app.route('/api/tienda/estado')

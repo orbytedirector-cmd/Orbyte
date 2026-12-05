@@ -107,6 +107,55 @@
   <div><button class="btn oro">Guardar</button></div>
 </form>
 
+<div class="form" id="cuentas" style="margin-top:1.4rem">
+  <div class="bloque">
+    <div class="rotulo">Cuentas de tiendas</div>
+    <div class="ayuda">Las sesiones que usan Buscar y Descargas. Se guardan solo en el servidor y nunca se muestran. Cada 30 minutos se revisan: si una deja de funcionar, aparece en Avisos y en la Bandeja.</div>
+
+    <div class="campo cuenta" id="c-tidal">
+      <label>Tidal</label>
+      <div class="ayuda" id="tidal-estado">Revisando…</div>
+      <div class="fila-in" id="tidal-acciones" style="flex-wrap:wrap">
+        <button type="button" class="btn oro" id="tidal-conectar">Conectar / cambiar cuenta</button>
+        <button type="button" class="btn" id="tidal-desconectar" hidden>Desconectar</button>
+      </div>
+      <div id="tidal-pasos" hidden style="margin-top:.7rem">
+        <div class="ayuda"><b>1.</b> Abre este enlace e inicia sesión con la cuenta de Tidal que quieres usar (en el computador o el celular):</div>
+        <div style="margin:.35rem 0 .6rem"><a class="btn" id="tidal-enlace" href="#" target="_blank" rel="noopener noreferrer">Abrir el inicio de sesión de Tidal ↗</a></div>
+        <div class="ayuda"><b>2.</b> Terminarás en una página «Oops» de Tidal: es lo esperado. Copia la dirección completa de esa página (empieza con <span class="mono">https://tidal.com/android/login/auth?code=</span>) y pégala aquí. Tienes 15 minutos.</div>
+        <div class="fila-in" style="margin-top:.35rem">
+          <input class="mono" type="text" id="tidal-url" placeholder="https://tidal.com/android/login/auth?code=…" autocomplete="off" spellcheck="false">
+          <button type="button" class="btn oro" id="tidal-terminar">Terminar</button>
+          <button type="button" class="btn" id="tidal-cancelar">Cancelar</button>
+        </div>
+      </div>
+      <div class="ayuda" id="tidal-res" style="margin-top:.4rem"></div>
+    </div>
+
+    <div class="campo cuenta" id="c-qobuz">
+      <label>Qobuz <span class="tenue" style="font-weight:400">· solo para comparar versiones</span></label>
+      <div class="ayuda" id="qobuz-estado">Revisando…</div>
+      <div style="display:flex;gap:1.2rem;flex-wrap:wrap;margin:.5rem 0">
+        <label style="display:flex;gap:.45rem;align-items:center;cursor:pointer"><input type="radio" name="qobuz-modo" value="token" checked style="accent-color:var(--oro)"> Token de la sesión web</label>
+        <label style="display:flex;gap:.45rem;align-items:center;cursor:pointer"><input type="radio" name="qobuz-modo" value="correo" style="accent-color:var(--oro)"> Correo y contraseña</label>
+      </div>
+      <div class="ayuda" id="qobuz-ayuda"></div>
+      <div class="trio dos" style="margin-top:.4rem">
+        <div class="campo"><label for="qobuz-usuario" id="qobuz-l-usuario">ID de usuario</label>
+          <input type="text" id="qobuz-usuario" autocomplete="off" spellcheck="false"></div>
+        <div class="campo"><label for="qobuz-secreto" id="qobuz-l-secreto">Token</label>
+          <input type="password" id="qobuz-secreto" autocomplete="new-password" spellcheck="false"></div>
+      </div>
+      <div class="fila-in" style="flex-wrap:wrap">
+        <button type="button" class="btn oro" id="qobuz-guardar">Guardar y probar</button>
+        <button type="button" class="btn" id="qobuz-probar">Probar la actual</button>
+        <button type="button" class="btn" id="qobuz-borrar" hidden>Quitar la cuenta</button>
+      </div>
+      <div class="ayuda" id="qobuz-res" style="margin-top:.4rem"></div>
+    </div>
+  </div>
+</div>
+
 <div class="modal-fondo" id="modal" hidden>
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-tit">
     <div class="modal-cab"><div class="rotulo" id="modal-tit">Elegir carpeta</div><div class="migas" id="migas"></div></div>
@@ -161,5 +210,102 @@ document.getElementById('probar-sacd').onclick = async () => {
   out.innerHTML = d.ok ? `<span class="ok">✓ ${esc(d.ruta)} · versión ${esc(d.version)}</span>`
     : `<span class="mal">✗ ${esc(d.error)}</span>`;
 };
+
+// ── Cuentas de tiendas (05-12-2026) ──
+const CAL = {HI_RES_LOSSLESS: 'Hi-Res (hasta 24-bit/192 kHz)', HI_RES: 'Hi-Res', LOSSLESS: 'CD Quality (16-bit/44,1 kHz)', HIGH: 'AAC 320 (con pérdida)', LOW: 'AAC 96 (con pérdida)'};
+const $c = id => document.getElementById(id);
+function partes(d) {
+  return [d.email && esc(d.email), d.plan && 'plan ' + esc(d.plan), d.pais && 'país ' + esc(d.pais)].filter(Boolean).join(' · ');
+}
+function pintarTidal(d) {
+  const el = $c('tidal-estado');
+  if (!d || d.ok === false) { el.innerHTML = `<span class="mal">✗ ${esc((d && d.error) || 'No se pudo revisar')}</span>`; return; }
+  if (d.conectada) {
+    const cal = d.calidad ? ` · mejor calidad: ${esc(CAL[d.calidad] || d.calidad)}` : '';
+    el.innerHTML = `<span class="ok">✓ Conectada</span> · ${partes(d)}${cal}`;
+  } else if (d.configurada) {
+    el.innerHTML = `<span class="mal">✗ La sesión guardada no funciona${d.error ? ': ' + esc(d.error) : ''}</span>. Vuelve a conectarla.`;
+  } else {
+    el.innerHTML = d.dispositivo
+      ? '<span class="med">Sin conectar aquí</span> · solo hay la sesión de «tidal-dl-ng login», que Tidal limita a AAC 320. Conéctala para recibir FLAC.'
+      : '<span class="med">Sin conectar</span>';
+  }
+  $c('tidal-desconectar').hidden = !d.configurada;
+}
+function pintarQobuz(d) {
+  const el = $c('qobuz-estado');
+  if (!d) { el.textContent = ''; return; }
+  if (!d.configurada) el.innerHTML = '<span class="med">Sin cuenta</span>';
+  else if (d.conectada) el.innerHTML = `<span class="ok">✓ Conectada</span>${partes(d) ? ' · ' + partes(d) : (d.usuario ? ' · ' + esc(d.usuario) : '')}${d.origen === 'streamrip' ? ' · <span class="tenue">(datos de streamrip; al guardar aquí se usan estos)</span>' : ''}`;
+  else el.innerHTML = `<span class="mal">✗ ${esc(d.error || 'La sesión no funciona')}</span>`;
+  $c('qobuz-borrar').hidden = d.origen !== 'ajustes';
+  if (d.modo) { const r = document.querySelector(`input[name="qobuz-modo"][value="${d.modo}"]`); if (r) { r.checked = true; modoQobuz(); } }
+  if (d.usuario && !$c('qobuz-usuario').value) $c('qobuz-usuario').value = d.usuario;
+}
+function modoQobuz() {
+  const token = document.querySelector('input[name="qobuz-modo"]:checked').value === 'token';
+  $c('qobuz-l-usuario').textContent = token ? 'ID de usuario' : 'Correo';
+  $c('qobuz-l-secreto').textContent = token ? 'Token' : 'Contraseña';
+  $c('qobuz-usuario').type = token ? 'text' : 'email';
+  $c('qobuz-ayuda').innerHTML = token
+    ? 'En <span class="mono">play.qobuz.com</span> con tu sesión iniciada: F12 → Aplicación (o Almacenamiento) → Almacenamiento local → <span class="mono">localuser</span>. Copia «id» (ID de usuario) y «token». El token vence cada cierto tiempo: cuando pase, verás el aviso.'
+    : 'Se guarda solo una huella de la contraseña (MD5, como pide Qobuz). Desde abril de 2026 Qobuz suele rechazar este modo: si falla, usa el token.';
+}
+document.querySelectorAll('input[name="qobuz-modo"]').forEach(r => r.onchange = modoQobuz);
+modoQobuz();
+async function cargarCuentas() {
+  try {
+    const r = await fetch('/api/cuentas'); const d = await r.json();
+    pintarTidal(d.tidal); pintarQobuz(d.qobuz);
+  } catch (e) { $c('tidal-estado').textContent = 'No se pudo revisar'; $c('qobuz-estado').textContent = ''; }
+}
+$c('tidal-conectar').onclick = async () => {
+  const b = $c('tidal-conectar'); b.disabled = true; $c('tidal-res').textContent = '';
+  const d = await post('/api/cuentas/tidal/inicio', {});
+  b.disabled = false;
+  if (!d.ok) { $c('tidal-res').innerHTML = `<span class="mal">✗ ${esc(d.error || 'No se pudo iniciar')}</span>`; return; }
+  $c('tidal-enlace').href = d.url; $c('tidal-url').value = ''; $c('tidal-pasos').hidden = false; $c('tidal-url').focus();
+};
+$c('tidal-cancelar').onclick = () => { $c('tidal-pasos').hidden = true; $c('tidal-url').value = ''; };
+$c('tidal-terminar').onclick = async () => {
+  const url = $c('tidal-url').value.trim(); const out = $c('tidal-res');
+  if (!url) { out.innerHTML = '<span class="mal">Pega la dirección de la página «Oops».</span>'; return; }
+  const b = $c('tidal-terminar'); b.disabled = true; out.textContent = 'Conectando y probando la calidad…';
+  const d = await post('/api/cuentas/tidal/terminar', {url});
+  b.disabled = false; $c('tidal-url').value = '';
+  if (!d.ok) { out.innerHTML = `<span class="mal">✗ ${esc(d.error || 'No se pudo conectar')}</span>`; return; }
+  $c('tidal-pasos').hidden = true;
+  const p = d.prueba || {};
+  const real = p.calidad ? ` Prueba real: ${esc(CAL[p.calidad] || p.calidad)}${p.bits ? ` · ${p.bits}-bit` : ''}${p.frecuencia ? ` / ${(p.frecuencia / 1000).toLocaleString('es-CL')} kHz` : ''}.` : '';
+  out.innerHTML = `<span class="ok">✓ Cuenta conectada.</span>${real} La Ingesta ya la usa para buscar y descargar.`;
+  pintarTidal(d);
+};
+$c('tidal-desconectar').onclick = async () => {
+  const b = $c('tidal-desconectar');
+  if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = '¿Seguro? Toca de nuevo'; setTimeout(() => { b.dataset.confirmar = ''; b.textContent = 'Desconectar'; }, 4000); return; }
+  b.disabled = true; await post('/api/cuentas/tidal/desconectar', {}); b.disabled = false; b.dataset.confirmar = ''; b.textContent = 'Desconectar';
+  $c('tidal-res').textContent = 'Cuenta desconectada.'; cargarCuentas();
+};
+$c('qobuz-guardar').onclick = async () => {
+  const out = $c('qobuz-res'); const b = $c('qobuz-guardar'); b.disabled = true; out.textContent = 'Guardando y probando…';
+  const d = await post('/api/cuentas/qobuz/guardar', {modo: document.querySelector('input[name="qobuz-modo"]:checked').value,
+                                                      usuario: $c('qobuz-usuario').value, secreto: $c('qobuz-secreto').value});
+  b.disabled = false; $c('qobuz-secreto').value = '';
+  out.innerHTML = d.ok ? '<span class="ok">✓ Guardada: la búsqueda ya la usa.</span>' : `<span class="mal">✗ ${esc(d.error || 'No se pudo guardar')}</span>`;
+  if (d.ok) pintarQobuz(d); else cargarCuentas();
+};
+$c('qobuz-probar').onclick = async () => {
+  const out = $c('qobuz-res'); out.textContent = 'Probando…';
+  const d = await post('/api/cuentas/qobuz/probar', {});
+  out.innerHTML = d.conectada ? '<span class="ok">✓ Funciona.</span>' : `<span class="mal">✗ ${esc(d.error || 'Sin cuenta')}</span>`;
+  pintarQobuz(d);
+};
+$c('qobuz-borrar').onclick = async () => {
+  const b = $c('qobuz-borrar');
+  if (b.dataset.confirmar !== '1') { b.dataset.confirmar = '1'; b.textContent = '¿Seguro? Toca de nuevo'; setTimeout(() => { b.dataset.confirmar = ''; b.textContent = 'Quitar la cuenta'; }, 4000); return; }
+  const d = await post('/api/cuentas/qobuz/borrar', {}); b.dataset.confirmar = ''; b.textContent = 'Quitar la cuenta';
+  $c('qobuz-usuario').value = ''; $c('qobuz-res').textContent = 'Cuenta quitada.'; pintarQobuz(d);
+};
+cargarCuentas();
 </script>
 {% endblock %}
