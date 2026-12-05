@@ -82,8 +82,8 @@ def inicio(tidalapi):
 def terminar(tidalapi):
     url = (sys.stdin.read() or '').strip()
     if not url.startswith('https://') or 'code=' not in url:
-        return responder(ok=False, error='Esa no parece la dirección de la página «Oops»: debe empezar con '
-                                         'https:// y traer «code=». Cópiala completa desde la barra del navegador.')
+        return responder(ok=False, error='Esa no parece la dirección de la página de error de Tidal: debe empezar '
+                                         'con https:// y traer «code=». Cópiala completa desde la barra del navegador.')
     try:
         with PENDIENTE.open(encoding='utf-8') as f:
             p = json.load(f)
