@@ -91,6 +91,8 @@ def _audios(carpeta):
     return out
 
 
+PKCE_TIDAL = os.path.join(os.path.expanduser('~'), '.config', 'orbyte', 'tidal_pkce.json')
+QOBUZ_ORBYTE = os.path.join(os.path.expanduser('~'), '.config', 'orbyte', 'qobuz.json')
 SCRIPTS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'tools', 'metadata')
 CODECS_CON_PERDIDA = ('aac', 'mp3', 'opus', 'vorbis', 'eac3', 'ac3', 'mp2', 'wmav1', 'wmav2')
 
@@ -126,8 +128,8 @@ def preparar_tidal(album_id=None, pistas=None):
         raise FalloTienda(f'Tidal: no se pudo renovar la sesión PKCE ({type(e).__name__})') from e
     if not d.get('ok'):
         err = d.get('error') or 'no se pudo renovar la sesión PKCE'
-        raise FalloTienda(f'Tidal: {err}' + ('' if 'login-pkce' in err else
-                          '. En el servidor: python3 tools/metadata/tidal_calidad.py URL_DE_UN_ALBUM --login-pkce'))
+        raise FalloTienda(f'Tidal: {err}' + ('' if 'Cuentas de tiendas' in err else
+                          '. Conéctala en Ajustes → Cuentas de tiendas'))
     olvidar('tidal')                                  # el cliente de búsqueda toma el token nuevo
     if not album_id and not pistas:
         return 0
@@ -222,23 +224,56 @@ def carpeta_destino(servicio):
 
 # ─────────────────────────── Qobuz ───────────────────────────
 
+def cuenta_qobuz():
+    """La cuenta de Qobuz guardada desde Ajustes ({'modo': 'correo'|'token', 'usuario', 'secreto'}) o None."""
+    try:
+        with open(QOBUZ_ORBYTE, encoding='utf-8') as f:
+            d = json.load(f)
+        return d if d.get('secreto') else None
+    except (OSError, ValueError):
+        return None
+
+
+def _info_qobuz(u):
+    """Cuenta, país y plan de la respuesta de user/login (sin tokens)."""
+    u = u or {}
+    cred = u.get('credential') or {}
+    return {'email': u.get('email') or u.get('login'), 'pais': u.get('country_code') or u.get('country'),
+            'plan': (cred.get('parameters') or {}).get('short_label') or cred.get('label') or cred.get('description')}
+
+
 class Qobuz:
     BASE = 'https://www.qobuz.com/api.json/0.2/'
 
     def __init__(self):
         cfg = config_rip()
-        q = cfg.get('qobuz') or {}
-        if not q.get('app_id') or not q.get('password_or_token'):
-            raise FalloTienda('Qobuz: falta el app_id o el token en ~/.config/streamrip/config.toml '
-                              '(ejecuta «rip search qobuz album prueba» una vez para que streamrip traiga el app_id)')
+        q = dict(cfg.get('qobuz') or {})
+        # 05-12-2026: la cuenta guardada desde Ajustes → Cuentas de tiendas (solo para buscar y comparar versiones)
+        # manda sobre la de streamrip; el app_id sigue saliendo de streamrip.
+        propia = cuenta_qobuz()
+        if propia:
+            q.update(email_or_userid=propia.get('usuario') or '', password_or_token=propia.get('secreto') or '',
+                     use_auth_token=propia.get('modo') == 'token')
+        if not q.get('app_id'):
+            raise FalloTienda('Qobuz: falta el app_id en ~/.config/streamrip/config.toml '
+                              '(ejecuta «rip search qobuz album prueba» una vez para que streamrip lo traiga)')
+        if not q.get('password_or_token'):
+            raise FalloTienda('Qobuz: no hay cuenta; guárdala en Ajustes → Cuentas de tiendas')
         self.app_id = str(q['app_id'])
+        self.info = {}
         if q.get('use_auth_token'):
             self.token = self._canjear(str(q.get('email_or_userid') or ''), q['password_or_token'])
         else:
-            d = self._get('user/login', token=False, email=q.get('email_or_userid'), password=q['password_or_token'])
+            try:
+                d = self._get('user/login', token=False, email=q.get('email_or_userid'),
+                              password=q['password_or_token'])
+            except FalloTienda as e:
+                raise FalloTienda('Qobuz rechazó el correo y la contraseña (desde abril de 2026 suele aceptar solo '
+                                  'el token de la sesión web): prueba con «Token» en Ajustes → Cuentas de tiendas') from e
             self.token = d['user_auth_token']
+            self.info = _info_qobuz(d.get('user'))
 
-    _sesiones = {}                 # (app_id, token de la web) → (token de sesión, hora): el canje dura 30 min
+    _sesiones = {}                 # (app_id, token de la web) → (token de sesión, hora, cuenta): el canje dura 30 min
 
     def _canjear(self, user_id, token_web):
         """Como streamrip: el token de la sesión web (play.qobuz.com → localuser) se canjea en user/login por el
@@ -247,14 +282,16 @@ class Qobuz:
         clave = (self.app_id, token_web)
         guardado = Qobuz._sesiones.get(clave)
         if guardado and time.time() - guardado[1] < 1800:
+            self.info = guardado[2]
             return guardado[0]
         try:
             d = self._get('user/login', token=False, user_id=user_id, user_auth_token=token_web)
             sesion = d.get('user_auth_token') or token_web
+            self.info = _info_qobuz(d.get('user'))
         except Exception as e:  # noqa: BLE001 - sin canje se prueba con el token de la web
-            log.warning('Qobuz: el canje del token en user/login falló (%s); se usa el de la web', e)
+            log.warning('Qobuz: el canje del token en user/login falló (%s); se usa el de la web', type(e).__name__)
             sesion = token_web
-        Qobuz._sesiones = {clave: (sesion, time.time())}
+        Qobuz._sesiones = {clave: (sesion, time.time(), self.info)}
         return sesion
 
     def _get(self, ep, token=True, **params):
@@ -273,9 +310,8 @@ class Qobuz:
                 log.warning('Qobuz %s → HTTP %s %s', ep, e.code, cuerpo)
                 Qobuz._sesiones = {}
                 # Qobuz ya no acepta correo y contraseña (abril de 2026): solo el token de la sesión web, que vence
-                raise FalloTienda('Qobuz rechazó la sesión: el token venció. En play.qobuz.com → F12 → Almacenamiento '
-                                  'local → localuser, copia «id» y «token» a la sección [qobuz] de '
-                                  '~/.config/streamrip/config.toml (use_auth_token = true)') from e
+                raise FalloTienda('Qobuz rechazó la sesión (el token venció o los datos no son válidos): '
+                                  'actualízala en Ajustes → Cuentas de tiendas') from e
             raise
 
     @staticmethod
@@ -344,7 +380,11 @@ class Tidal:
     def __init__(self):
         self.dir = dir_tidal()
         if not self.dir or not os.path.isfile(os.path.join(self.dir, 'token.json')):
-            raise FalloTienda('Tidal: no se encontró la sesión de tidal-dl-ng (token.json); inicia sesión con «tidal-dl-ng login»')
+            if not os.path.isfile(PKCE_TIDAL):
+                raise FalloTienda('Tidal: no hay sesión; conéctala en Ajustes → Cuentas de tiendas')
+            self.token, self.pais = None, None          # solo la sesión de Ajustes: se pide el token vigente
+            self._refrescar()
+            return
         self._leer_token()
         self.pais = None
 
@@ -353,7 +393,7 @@ class Tidal:
             t = json.load(f)
         self.token = t.get('access_token') or (t.get('session') or {}).get('access_token')
         if not self.token:
-            raise FalloTienda('Tidal: token.json no trae una sesión válida; inicia sesión con «tidal-dl-ng login»')
+            raise FalloTienda('Tidal: la sesión guardada no es válida; vuelve a conectarla en Ajustes → Cuentas de tiendas')
 
     def _refrescar(self):
         """Token vigente con la lógica de tidal-dl-ng (tools/metadata/tidal_sesion.py): el de token.json puede
@@ -361,13 +401,13 @@ class Tidal:
         py = python_tidal()
         script = os.path.join(SCRIPTS, 'tidal_sesion.py')
         try:
-            r = subprocess.run([py, script, os.path.join(self.dir, 'token.json')], stdin=subprocess.DEVNULL,
+            r = subprocess.run([py, script, os.path.join(self.dir, 'token.json') if self.dir else ''], stdin=subprocess.DEVNULL,
                                capture_output=True, text=True, timeout=45, env=_entorno())
             d = json.loads((r.stdout or '{}').strip().splitlines()[-1] or '{}')
         except Exception as e:  # noqa: BLE001
             raise FalloTienda(f'Tidal: no se pudo renovar la sesión ({type(e).__name__})') from e
         if not d.get('access_token'):
-            raise FalloTienda('La sesión de Tidal expiró: en el servidor ejecuta «tidal-dl-ng login» '
+            raise FalloTienda('La sesión de Tidal expiró: vuelve a conectarla en Ajustes → Cuentas de tiendas '
                               f'({d.get("error") or "sin respuesta"})')
         self.token = d['access_token']
         self.pais = d.get('country_code') or self.pais
@@ -383,7 +423,7 @@ class Tidal:
                 self._refrescar()
                 return self._get(ep, reintento=False, **params)
             if e.code in (401, 403):
-                raise FalloTienda('Tidal rechazó la sesión: en el servidor ejecuta «tidal-dl-ng login»') from e
+                raise FalloTienda('Tidal rechazó la sesión: vuelve a conectarla en Ajustes → Cuentas de tiendas') from e
             raise
 
     def _pais(self):
@@ -778,8 +818,7 @@ def buscar(texto, modo, bib):
             log.warning('Calidad real de Tidal: %s', e)
         if real in ('HIGH', 'LOW'):
             errores['tidal'] = ('tu sesión solo recibe AAC 320 (con pérdida), aunque el disco exista sin pérdida. '
-                                'Inicia la sesión PKCE en el servidor: python3 tools/metadata/tidal_calidad.py '
-                                'URL_DE_UN_ALBUM --login-pkce')
+                                'Conecta tu cuenta en Ajustes → Cuentas de tiendas (inicio por navegador)')
             for v in versiones:
                 if v['servicio'] == 'tidal':
                     v.update(lossless=False, hires=False, bits=None, sr=None, resolucion_exacta=True, aac=True)

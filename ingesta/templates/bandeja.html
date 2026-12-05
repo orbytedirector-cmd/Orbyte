@@ -56,6 +56,7 @@ function pintar() {
   const av = document.getElementById('aviso-entrada');
   let html = '';
   if (d.problema) html += `<div class="flash error">${esc(d.problema)} ${d.entrada ? '' : '<a href="/ajustes" style="text-decoration:underline">Elegirla</a>'}</div>`;
+  (d.cuentas_caidas || []).forEach(c => { html += `<div class="flash error">La sesión de ${esc(c.nombre)} no funciona${c.error ? ': ' + esc(c.error) : ''}. <a href="/ajustes#cuentas" style="text-decoration:underline">Revisarla en Ajustes</a></div>`; });
   if (d.biblioteca_lista === false) html += `<div class="flash error">La biblioteca (${esc(d.biblioteca || '')}) no está disponible o no se puede escribir: la cola de proceso espera a que vuelva.</div>`;
   const errUbicar = d.albumes.filter(a => a.estado === 'error_ubicar').length;
   if (errUbicar) html += `<div class="flash error" style="display:flex;justify-content:space-between;gap:1rem;align-items:center;flex-wrap:wrap">${errUbicar} álbum${errUbicar === 1 ? '' : 'es'} con error al ubicar (los originales no se tocaron). <button class="btn chico" id="reintentar">Volver a revisarlos</button></div>`;
