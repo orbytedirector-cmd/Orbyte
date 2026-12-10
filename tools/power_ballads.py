@@ -4,7 +4,8 @@ Revisa si la biblioteca tiene las 100 power ballads más reconocidas (10-12-2026
 
 La lista es un consenso de los rankings más citados: Ultimate Classic Rock (50 Greatest Power Ballads), Louder /
 Classic Rock (40 Greatest Power Ballads), uDiscover Music (45 Best Power Ballads), completada con clásicos que se
-repiten en VH1, Rolling Stone y similares. Para cada canción va el álbum ORIGINAL donde salió (no recopilatorios).
+repiten en VH1, Rolling Stone y similares. Para cada canción va el álbum del propio artista donde salió; si solo
+salió como single de una banda sonora, el primer recopilatorio del artista que la incluye.
 
 Uso (en el servidor, solo lee la base):
   python3 tools/power_ballads.py                 → las que faltan (artista / álbum / pista)
@@ -40,7 +41,7 @@ BALADAS = [
     ("Bonnie Tyler", "Total Eclipse of the Heart", "Faster Than the Speed of Night", 1983, [], []),
     ("Boston", "More Than a Feeling", "Boston", 1976, [], []),
     ("Journey", "Open Arms", "Escape", 1981, [], []),
-    ("Phil Collins", "Against All Odds (Take a Look at Me Now)", "Against All Odds (banda sonora)", 1984, [], []),
+    ("Phil Collins", "Against All Odds (Take a Look at Me Now)", "...Hits (single de 1984, de la banda sonora de la película)", 1998, [], []),
     ("Poison", "Every Rose Has Its Thorn", "Open Up and Say... Ahh!", 1988, [], []),
     ("Scorpions", "Wind of Change", "Crazy World", 1990, [], []),
     ("Ozzy Osbourne", "Mama, I'm Coming Home", "No More Tears", 1991, ["Ozzy"], []),
@@ -50,7 +51,7 @@ BALADAS = [
     ("Styx", "Lady", "Styx II", 1973, [], []),
     ("Bon Jovi", "Always", "Cross Road", 1994, [], []),
     ("Guns N' Roses", "Patience", "G N' R Lies", 1988, [], []),
-    ("Berlin", "Take My Breath Away", "Top Gun (banda sonora)", 1986, [], []),
+    ("Berlin", "Take My Breath Away", "Count Three & Pray", 1986, [], []),
     ("Whitesnake", "Is This Love", "Whitesnake (1987)", 1987, [], []),
     ("Nazareth", "Love Hurts", "Hair of the Dog (edición de EE.UU.)", 1975, [], []),
     ("Genesis", "Throwing It All Away", "Invisible Touch", 1986, [], []),
@@ -63,7 +64,7 @@ BALADAS = [
     ("Chicago", "You're the Inspiration", "Chicago 17", 1984, [], []),
     ("Bon Jovi", "I'll Be There for You", "New Jersey", 1988, [], []),
     ("Bad English", "Price of Love", "Bad English", 1989, [], []),
-    ("Aerosmith", "I Don't Want to Miss a Thing", "Armageddon (banda sonora)", 1998, [], []),
+    ("Aerosmith", "I Don't Want to Miss a Thing", "O, Yeah! Ultimate Aerosmith Hits (single de 1998, de la banda sonora de Armageddon)", 2002, [], []),
     ("Starship", "Nothing's Gonna Stop Us Now", "No Protection", 1987, [], []),
     ("Skid Row", "I Remember You", "Skid Row", 1989, [], []),
     ("Motörhead", "I Ain't No Nice Guy", "March ör Die", 1992, ["Motorhead"], []),
@@ -91,7 +92,7 @@ BALADAS = [
     ("Queensrÿche", "Silent Lucidity", "Empire", 1990, ["Queensryche"], []),
     ("Eric Carmen", "All by Myself", "Eric Carmen", 1975, [], []),
     ("Badfinger", "Without You", "No Dice", 1970, [], []),
-    ("Tina Turner", "We Don't Need Another Hero (Thunderdome)", "Mad Max Beyond Thunderdome (banda sonora)", 1985, [], []),
+    ("Tina Turner", "We Don't Need Another Hero (Thunderdome)", "Simply the Best (single de 1985, de la banda sonora de Mad Max)", 1991, [], []),
     ("L.A. Guns", "The Ballad of Jayne", "Cocked & Loaded", 1989, ["LA Guns"], ["Ballad of Jayne"]),
     ("Ozzy Osbourne", "Goodbye to Romance", "Blizzard of Ozz", 1980, ["Ozzy"], []),
     ("Whitesnake", "Here I Go Again", "Whitesnake (1987)", 1987, [], ["Here I Go Again '87", "Here I Go Again 87"]),
