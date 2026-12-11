@@ -17,3 +17,5 @@ ingesta_datos/
 
 # logs que dejan los scripts de metadata al correrlos a mano
 tools/metadata/*.log
+music.db-shm
+music.db-wal
