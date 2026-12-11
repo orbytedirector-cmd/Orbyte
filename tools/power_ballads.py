@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Revisa si la biblioteca tiene las 100 power ballads más reconocidas (10-12-2026).
+Revisa si la biblioteca tiene las 100 power ballads más reconocidas (10-12-2026), más las que agregó Niko.
 
 La lista es un consenso de los rankings más citados: Ultimate Classic Rock (50 Greatest Power Ballads), Louder /
 Classic Rock (40 Greatest Power Ballads), uDiscover Music (45 Best Power Ballads), completada con clásicos que se
@@ -124,6 +124,16 @@ BALADAS = [
     ("Cinderella", "Nobody's Fool", "Night Songs", 1986, [], []),
     ("Steelheart", "I'll Never Let You Go", "Steelheart", 1990, [], ["I'll Never Let You Go (Angel Eyes)"]),
     ("Dokken", "Alone Again", "Tooth and Nail", 1984, [], []),
+    # Agregadas por Niko (11-12-2026)
+    ("Player", "Baby Come Back", "Player", 1977, [], []),
+    ("Tina Turner", "The Best", "Foreign Affair", 1989, [], ["Simply the Best"]),
+    ("U2", "One", "Achtung Baby", 1991, [], []),
+    ("Eagles", "Hotel California", "Hotel California", 1976, ["The Eagles"], []),
+    ("Crowded House", "Don't Dream It's Over", "Crowded House", 1986, [], []),
+    ("Derek and the Dominos", "Layla", "Layla and Other Assorted Love Songs", 1970, ["Eric Clapton", "Derek & The Dominos"], []),
+    ("Led Zeppelin", "Stairway to Heaven", "Led Zeppelin IV", 1971, [], []),
+    ("Dire Straits", "Sultans of Swing", "Dire Straits", 1978, [], []),
+    ("The Outfield", "Your Love", "Play Deep", 1985, ["Outfield"], []),
 ]
 
 
