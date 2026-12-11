@@ -3472,6 +3472,51 @@ generacion_huecos = huecos_mod.Generacion(os.path.join(DATOS, 'huecos.json'), os
                                           os.path.join(DATOS, 'huecos_marcas.json'))
 
 
+# ─────────────────────────── listas curadas (11-12-2026) ───────────────────────────
+# Los tops que se arman con Claude (listas/<slug>.json): qué canciones faltan, para buscarlas aquí mismo sin abrir
+# Orbyte. La playlist se arma y publica desde el editor de Descubrir de las apps.
+
+@app.route('/listas')
+def listas_pagina():
+    return render_template('listas.html', pagina='listas')
+
+
+def _con_orbyte():
+    db = almacen.ajustes()['db_orbyte']
+    if not db or not os.path.isfile(db):
+        return None
+    return sqlite3.connect(f'file:{db}?mode=ro', uri=True, timeout=30)
+
+
+@app.route('/api/listas')
+def api_listas():
+    import listas_curadas
+    con = _con_orbyte()
+    if not con:
+        return jsonify(ok=False, error='No se encontró music.db')
+    try:
+        if request.args.get('refrescar') in ('1', 'true'):
+            listas_curadas.olvidar()
+        return jsonify(ok=True, listas=listas_curadas.resumen_todas(con))
+    finally:
+        con.close()
+
+
+@app.route('/api/listas/<slug>')
+def api_lista(slug):
+    import listas_curadas
+    con = _con_orbyte()
+    if not con:
+        return jsonify(ok=False, error='No se encontró music.db')
+    try:
+        c = listas_curadas.cobertura(con, slug)
+        if not c:
+            return jsonify(ok=False, error='No existe esa lista'), 404
+        return jsonify(ok=True, **c)
+    finally:
+        con.close()
+
+
 @app.route('/te-falta')
 def huecos_pagina():
     return render_template('huecos.html', pagina='huecos')
