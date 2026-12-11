@@ -1,0 +1,1026 @@
+{
+ "titulo": "Top Power Ballads",
+ "descripcion": "Las power ballads más reconocidas de la historia: consenso de Ultimate Classic Rock, Louder/Classic Rock y uDiscover Music, más clásicos y one hit wonders.",
+ "etiquetas": [
+  "Rock",
+  "Power Ballads",
+  "80s"
+ ],
+ "items": [
+  {
+   "artista": "Prince",
+   "titulo": "Purple Rain",
+   "album": "Purple Rain",
+   "anio": 1984,
+   "alias": [
+    "Prince and the Revolution",
+    "Prince & The Revolution"
+   ]
+  },
+  {
+   "artista": "Heart",
+   "titulo": "Alone",
+   "album": "Bad Animals",
+   "anio": 1987
+  },
+  {
+   "artista": "Guns N' Roses",
+   "titulo": "November Rain",
+   "album": "Use Your Illusion I",
+   "anio": 1991
+  },
+  {
+   "artista": "Journey",
+   "titulo": "Don't Stop Believin'",
+   "album": "Escape",
+   "anio": 1981,
+   "otros_titulos": [
+    "Dont Stop Believing"
+   ]
+  },
+  {
+   "artista": "Foreigner",
+   "titulo": "I Want to Know What Love Is",
+   "album": "Agent Provocateur",
+   "anio": 1984
+  },
+  {
+   "artista": "Mötley Crüe",
+   "titulo": "Home Sweet Home",
+   "album": "Theatre of Pain",
+   "anio": 1985,
+   "alias": [
+    "Motley Crue"
+   ]
+  },
+  {
+   "artista": "Aerosmith",
+   "titulo": "Dream On",
+   "album": "Aerosmith",
+   "anio": 1973
+  },
+  {
+   "artista": "Meat Loaf",
+   "titulo": "I'd Do Anything for Love (But I Won't Do That)",
+   "album": "Bat Out of Hell II: Back into Hell",
+   "anio": 1993
+  },
+  {
+   "artista": "Night Ranger",
+   "titulo": "Sister Christian",
+   "album": "Midnight Madness",
+   "anio": 1983
+  },
+  {
+   "artista": "Bryan Adams",
+   "titulo": "Heaven",
+   "album": "Reckless",
+   "anio": 1984
+  },
+  {
+   "artista": "REO Speedwagon",
+   "titulo": "Keep On Loving You",
+   "album": "Hi Infidelity",
+   "anio": 1980
+  },
+  {
+   "artista": "Journey",
+   "titulo": "Faithfully",
+   "album": "Frontiers",
+   "anio": 1983
+  },
+  {
+   "artista": "Mr. Mister",
+   "titulo": "Broken Wings",
+   "album": "Welcome to the Real World",
+   "anio": 1985,
+   "alias": [
+    "Mr Mister"
+   ]
+  },
+  {
+   "artista": "Warrant",
+   "titulo": "Heaven",
+   "album": "Dirty Rotten Filthy Stinking Rich",
+   "anio": 1989
+  },
+  {
+   "artista": "Bonnie Tyler",
+   "titulo": "Total Eclipse of the Heart",
+   "album": "Faster Than the Speed of Night",
+   "anio": 1983
+  },
+  {
+   "artista": "Boston",
+   "titulo": "More Than a Feeling",
+   "album": "Boston",
+   "anio": 1976
+  },
+  {
+   "artista": "Journey",
+   "titulo": "Open Arms",
+   "album": "Escape",
+   "anio": 1981
+  },
+  {
+   "artista": "Phil Collins",
+   "titulo": "Against All Odds (Take a Look at Me Now)",
+   "album": "...Hits (single de 1984, de la banda sonora de la película)",
+   "anio": 1998
+  },
+  {
+   "artista": "Poison",
+   "titulo": "Every Rose Has Its Thorn",
+   "album": "Open Up and Say... Ahh!",
+   "anio": 1988
+  },
+  {
+   "artista": "Scorpions",
+   "titulo": "Wind of Change",
+   "album": "Crazy World",
+   "anio": 1990
+  },
+  {
+   "artista": "Ozzy Osbourne",
+   "titulo": "Mama, I'm Coming Home",
+   "album": "No More Tears",
+   "anio": 1991,
+   "alias": [
+    "Ozzy"
+   ]
+  },
+  {
+   "artista": "Def Leppard",
+   "titulo": "Love Bites",
+   "album": "Hysteria",
+   "anio": 1987
+  },
+  {
+   "artista": "Cutting Crew",
+   "titulo": "(I Just) Died in Your Arms",
+   "album": "Broadcast",
+   "anio": 1986,
+   "otros_titulos": [
+    "I Just Died in Your Arms Tonight"
+   ]
+  },
+  {
+   "artista": "Roxette",
+   "titulo": "Listen to Your Heart",
+   "album": "Look Sharp!",
+   "anio": 1988
+  },
+  {
+   "artista": "Styx",
+   "titulo": "Lady",
+   "album": "Styx II",
+   "anio": 1973
+  },
+  {
+   "artista": "Bon Jovi",
+   "titulo": "Always",
+   "album": "Cross Road",
+   "anio": 1994
+  },
+  {
+   "artista": "Guns N' Roses",
+   "titulo": "Patience",
+   "album": "G N' R Lies",
+   "anio": 1988
+  },
+  {
+   "artista": "Berlin",
+   "titulo": "Take My Breath Away",
+   "album": "Count Three & Pray",
+   "anio": 1986
+  },
+  {
+   "artista": "Whitesnake",
+   "titulo": "Is This Love",
+   "album": "Whitesnake (1987)",
+   "anio": 1987
+  },
+  {
+   "artista": "Nazareth",
+   "titulo": "Love Hurts",
+   "album": "Hair of the Dog (edición de EE.UU.)",
+   "anio": 1975
+  },
+  {
+   "artista": "Genesis",
+   "titulo": "Throwing It All Away",
+   "album": "Invisible Touch",
+   "anio": 1986
+  },
+  {
+   "artista": "The Bangles",
+   "titulo": "Eternal Flame",
+   "album": "Everything",
+   "anio": 1988,
+   "alias": [
+    "Bangles"
+   ]
+  },
+  {
+   "artista": "Kiss",
+   "titulo": "Beth",
+   "album": "Destroyer",
+   "anio": 1976
+  },
+  {
+   "artista": "Cheap Trick",
+   "titulo": "The Flame",
+   "album": "Lap of Luxury",
+   "anio": 1988
+  },
+  {
+   "artista": "Boston",
+   "titulo": "Amanda",
+   "album": "Third Stage",
+   "anio": 1986
+  },
+  {
+   "artista": "Air Supply",
+   "titulo": "All Out of Love",
+   "album": "Lost in Love",
+   "anio": 1980
+  },
+  {
+   "artista": "Lita Ford",
+   "titulo": "Close My Eyes Forever",
+   "album": "Lita",
+   "anio": 1988,
+   "alias": [
+    "Lita Ford & Ozzy Osbourne",
+    "Ozzy Osbourne"
+   ]
+  },
+  {
+   "artista": "Chicago",
+   "titulo": "You're the Inspiration",
+   "album": "Chicago 17",
+   "anio": 1984
+  },
+  {
+   "artista": "Bon Jovi",
+   "titulo": "I'll Be There for You",
+   "album": "New Jersey",
+   "anio": 1988
+  },
+  {
+   "artista": "Bad English",
+   "titulo": "Price of Love",
+   "album": "Bad English",
+   "anio": 1989
+  },
+  {
+   "artista": "Aerosmith",
+   "titulo": "I Don't Want to Miss a Thing",
+   "album": "O, Yeah! Ultimate Aerosmith Hits (single de 1998, de la banda sonora de Armageddon)",
+   "anio": 2002
+  },
+  {
+   "artista": "Starship",
+   "titulo": "Nothing's Gonna Stop Us Now",
+   "album": "No Protection",
+   "anio": 1987
+  },
+  {
+   "artista": "Skid Row",
+   "titulo": "I Remember You",
+   "album": "Skid Row",
+   "anio": 1989
+  },
+  {
+   "artista": "Motörhead",
+   "titulo": "I Ain't No Nice Guy",
+   "album": "March ör Die",
+   "anio": 1992,
+   "alias": [
+    "Motorhead"
+   ]
+  },
+  {
+   "artista": "Cinderella",
+   "titulo": "Don't Know What You Got (Till It's Gone)",
+   "album": "Long Cold Winter",
+   "anio": 1988
+  },
+  {
+   "artista": "Asia",
+   "titulo": "The Smile Has Left Your Eyes",
+   "album": "Alpha",
+   "anio": 1983
+  },
+  {
+   "artista": "Pat Benatar",
+   "titulo": "Shadows of the Night",
+   "album": "Get Nervous",
+   "anio": 1982
+  },
+  {
+   "artista": "Jon Bon Jovi",
+   "titulo": "Blaze of Glory",
+   "album": "Blaze of Glory",
+   "anio": 1990,
+   "alias": [
+    "Bon Jovi"
+   ]
+  },
+  {
+   "artista": "Tesla",
+   "titulo": "Love Song",
+   "album": "The Great Radio Controversy",
+   "anio": 1989
+  },
+  {
+   "artista": "Metallica",
+   "titulo": "Nothing Else Matters",
+   "album": "Metallica (Black Album)",
+   "anio": 1991
+  },
+  {
+   "artista": "Meat Loaf",
+   "titulo": "Two Out of Three Ain't Bad",
+   "album": "Bat Out of Hell",
+   "anio": 1977
+  },
+  {
+   "artista": "REO Speedwagon",
+   "titulo": "Can't Fight This Feeling",
+   "album": "Wheels Are Turnin'",
+   "anio": 1984
+  },
+  {
+   "artista": "Velvet Revolver",
+   "titulo": "Fall to Pieces",
+   "album": "Contraband",
+   "anio": 2004
+  },
+  {
+   "artista": "Bad English",
+   "titulo": "When I See You Smile",
+   "album": "Bad English",
+   "anio": 1989
+  },
+  {
+   "artista": "Peter Cetera",
+   "titulo": "Glory of Love",
+   "album": "Solitude/Solitaire",
+   "anio": 1986
+  },
+  {
+   "artista": "Kiss",
+   "titulo": "Reason to Live",
+   "album": "Crazy Nights",
+   "anio": 1987
+  },
+  {
+   "artista": "Cher",
+   "titulo": "I Found Someone",
+   "album": "Cher (1987)",
+   "anio": 1987
+  },
+  {
+   "artista": "Slaughter",
+   "titulo": "Fly to the Angels",
+   "album": "Stick It to Ya",
+   "anio": 1990
+  },
+  {
+   "artista": "Toto",
+   "titulo": "I Won't Hold You Back",
+   "album": "Toto IV",
+   "anio": 1982
+  },
+  {
+   "artista": "Europe",
+   "titulo": "Carrie",
+   "album": "The Final Countdown",
+   "anio": 1986
+  },
+  {
+   "artista": "Thunder",
+   "titulo": "Love Walked In",
+   "album": "Backstreet Symphony",
+   "anio": 1990
+  },
+  {
+   "artista": "Quarterflash",
+   "titulo": "Harden My Heart",
+   "album": "Quarterflash",
+   "anio": 1981
+  },
+  {
+   "artista": "The Darkness",
+   "titulo": "Love Is Only a Feeling",
+   "album": "Permission to Land",
+   "anio": 2003,
+   "alias": [
+    "Darkness"
+   ]
+  },
+  {
+   "artista": "Alias",
+   "titulo": "More Than Words Can Say",
+   "album": "Alias",
+   "anio": 1990
+  },
+  {
+   "artista": "Winger",
+   "titulo": "Miles Away",
+   "album": "In the Heart of the Young",
+   "anio": 1990
+  },
+  {
+   "artista": "Queensrÿche",
+   "titulo": "Silent Lucidity",
+   "album": "Empire",
+   "anio": 1990,
+   "alias": [
+    "Queensryche"
+   ]
+  },
+  {
+   "artista": "Eric Carmen",
+   "titulo": "All by Myself",
+   "album": "Eric Carmen",
+   "anio": 1975
+  },
+  {
+   "artista": "Badfinger",
+   "titulo": "Without You",
+   "album": "No Dice",
+   "anio": 1970
+  },
+  {
+   "artista": "Tina Turner",
+   "titulo": "We Don't Need Another Hero (Thunderdome)",
+   "album": "Simply the Best (single de 1985, de la banda sonora de Mad Max)",
+   "anio": 1991
+  },
+  {
+   "artista": "L.A. Guns",
+   "titulo": "The Ballad of Jayne",
+   "album": "Cocked & Loaded",
+   "anio": 1989,
+   "alias": [
+    "LA Guns"
+   ],
+   "otros_titulos": [
+    "Ballad of Jayne"
+   ]
+  },
+  {
+   "artista": "Ozzy Osbourne",
+   "titulo": "Goodbye to Romance",
+   "album": "Blizzard of Ozz",
+   "anio": 1980,
+   "alias": [
+    "Ozzy"
+   ]
+  },
+  {
+   "artista": "Whitesnake",
+   "titulo": "Here I Go Again",
+   "album": "Whitesnake (1987)",
+   "anio": 1987,
+   "otros_titulos": [
+    "Here I Go Again '87",
+    "Here I Go Again 87"
+   ]
+  },
+  {
+   "artista": "Bon Jovi",
+   "titulo": "Never Say Goodbye",
+   "album": "Slippery When Wet",
+   "anio": 1986
+  },
+  {
+   "artista": "The Cars",
+   "titulo": "Drive",
+   "album": "Heartbeat City",
+   "anio": 1984,
+   "alias": [
+    "Cars"
+   ]
+  },
+  {
+   "artista": "Extreme",
+   "titulo": "More Than Words",
+   "album": "Extreme II: Pornograffitti",
+   "anio": 1990
+  },
+  {
+   "artista": "Mr. Big",
+   "titulo": "To Be with You",
+   "album": "Lean into It",
+   "anio": 1991,
+   "alias": [
+    "Mr Big"
+   ]
+  },
+  {
+   "artista": "Bon Jovi",
+   "titulo": "Bed of Roses",
+   "album": "Keep the Faith",
+   "anio": 1992
+  },
+  {
+   "artista": "Guns N' Roses",
+   "titulo": "Don't Cry",
+   "album": "Use Your Illusion I",
+   "anio": 1991,
+   "otros_titulos": [
+    "Don't Cry (Original)"
+   ]
+  },
+  {
+   "artista": "Firehouse",
+   "titulo": "Love of a Lifetime",
+   "album": "Firehouse",
+   "anio": 1990,
+   "alias": [
+    "FireHouse"
+   ]
+  },
+  {
+   "artista": "White Lion",
+   "titulo": "When the Children Cry",
+   "album": "Pride",
+   "anio": 1987
+  },
+  {
+   "artista": "Damn Yankees",
+   "titulo": "High Enough",
+   "album": "Damn Yankees",
+   "anio": 1990
+  },
+  {
+   "artista": "Def Leppard",
+   "titulo": "Bringin' On the Heartbreak",
+   "album": "High 'n' Dry",
+   "anio": 1981,
+   "otros_titulos": [
+    "Bringing On the Heartbreak"
+   ]
+  },
+  {
+   "artista": "Heart",
+   "titulo": "What About Love",
+   "album": "Heart (1985)",
+   "anio": 1985
+  },
+  {
+   "artista": "Aerosmith",
+   "titulo": "Angel",
+   "album": "Permanent Vacation",
+   "anio": 1987
+  },
+  {
+   "artista": "Aerosmith",
+   "titulo": "Cryin'",
+   "album": "Get a Grip",
+   "anio": 1993,
+   "otros_titulos": [
+    "Crying"
+   ]
+  },
+  {
+   "artista": "Scorpions",
+   "titulo": "Still Loving You",
+   "album": "Love at First Sting",
+   "anio": 1984
+  },
+  {
+   "artista": "Kiss",
+   "titulo": "Forever",
+   "album": "Hot in the Shade",
+   "anio": 1989
+  },
+  {
+   "artista": "Great White",
+   "titulo": "Save Your Love",
+   "album": "Once Bitten",
+   "anio": 1987
+  },
+  {
+   "artista": "Survivor",
+   "titulo": "The Search Is Over",
+   "album": "Vital Signs",
+   "anio": 1984
+  },
+  {
+   "artista": "Foreigner",
+   "titulo": "Waiting for a Girl Like You",
+   "album": "4",
+   "anio": 1981
+  },
+  {
+   "artista": "Chicago",
+   "titulo": "Hard to Say I'm Sorry",
+   "album": "Chicago 16",
+   "anio": 1982,
+   "otros_titulos": [
+    "Hard to Say I'm Sorry / Get Away"
+   ]
+  },
+  {
+   "artista": "Poison",
+   "titulo": "Something to Believe In",
+   "album": "Flesh & Blood",
+   "anio": 1990
+  },
+  {
+   "artista": "Winger",
+   "titulo": "Headed for a Heartbreak",
+   "album": "Winger",
+   "anio": 1988
+  },
+  {
+   "artista": "Bryan Adams",
+   "titulo": "(Everything I Do) I Do It for You",
+   "album": "Waking Up the Neighbours",
+   "anio": 1991
+  },
+  {
+   "artista": "Queen",
+   "titulo": "Who Wants to Live Forever",
+   "album": "A Kind of Magic",
+   "anio": 1986
+  },
+  {
+   "artista": "Skid Row",
+   "titulo": "18 and Life",
+   "album": "Skid Row",
+   "anio": 1989
+  },
+  {
+   "artista": "Mötley Crüe",
+   "titulo": "Without You",
+   "album": "Dr. Feelgood",
+   "anio": 1989,
+   "alias": [
+    "Motley Crue"
+   ]
+  },
+  {
+   "artista": "Cinderella",
+   "titulo": "Nobody's Fool",
+   "album": "Night Songs",
+   "anio": 1986
+  },
+  {
+   "artista": "Steelheart",
+   "titulo": "I'll Never Let You Go",
+   "album": "Steelheart",
+   "anio": 1990,
+   "otros_titulos": [
+    "I'll Never Let You Go (Angel Eyes)"
+   ]
+  },
+  {
+   "artista": "Dokken",
+   "titulo": "Alone Again",
+   "album": "Tooth and Nail",
+   "anio": 1984
+  },
+  {
+   "artista": "Player",
+   "titulo": "Baby Come Back",
+   "album": "Player",
+   "anio": 1977
+  },
+  {
+   "artista": "Tina Turner",
+   "titulo": "The Best",
+   "album": "Foreign Affair",
+   "anio": 1989,
+   "otros_titulos": [
+    "Simply the Best"
+   ]
+  },
+  {
+   "artista": "U2",
+   "titulo": "One",
+   "album": "Achtung Baby",
+   "anio": 1991
+  },
+  {
+   "artista": "Eagles",
+   "titulo": "Hotel California",
+   "album": "Hotel California",
+   "anio": 1976,
+   "alias": [
+    "The Eagles"
+   ]
+  },
+  {
+   "artista": "Crowded House",
+   "titulo": "Don't Dream It's Over",
+   "album": "Crowded House",
+   "anio": 1986
+  },
+  {
+   "artista": "Derek and the Dominos",
+   "titulo": "Layla",
+   "album": "Layla and Other Assorted Love Songs",
+   "anio": 1970,
+   "alias": [
+    "Eric Clapton",
+    "Derek & The Dominos"
+   ]
+  },
+  {
+   "artista": "Led Zeppelin",
+   "titulo": "Stairway to Heaven",
+   "album": "Led Zeppelin IV",
+   "anio": 1971
+  },
+  {
+   "artista": "Dire Straits",
+   "titulo": "Sultans of Swing",
+   "album": "Dire Straits",
+   "anio": 1978
+  },
+  {
+   "artista": "The Outfield",
+   "titulo": "Your Love",
+   "album": "Play Deep",
+   "anio": 1985,
+   "alias": [
+    "Outfield"
+   ]
+  },
+  {
+   "artista": "Foreigner",
+   "titulo": "I Don't Want to Live Without You",
+   "album": "Inside Information",
+   "anio": 1987
+  },
+  {
+   "artista": "Scorpions",
+   "titulo": "Send Me an Angel",
+   "album": "Crazy World",
+   "anio": 1990
+  },
+  {
+   "artista": "Scorpions",
+   "titulo": "Holiday",
+   "album": "Lovedrive",
+   "anio": 1979
+  },
+  {
+   "artista": "Scorpions",
+   "titulo": "Always Somewhere",
+   "album": "Lovedrive",
+   "anio": 1979
+  },
+  {
+   "artista": "Scorpions",
+   "titulo": "When the Smoke Is Going Down",
+   "album": "Blackout",
+   "anio": 1982
+  },
+  {
+   "artista": "Cheap Trick",
+   "titulo": "Ghost Town",
+   "album": "Lap of Luxury",
+   "anio": 1988
+  },
+  {
+   "artista": "Cheap Trick",
+   "titulo": "Tonight It's You",
+   "album": "Standing on the Edge",
+   "anio": 1985
+  },
+  {
+   "artista": "Heart",
+   "titulo": "These Dreams",
+   "album": "Heart (1985)",
+   "anio": 1985
+  },
+  {
+   "artista": "Heart",
+   "titulo": "All I Wanna Do Is Make Love to You",
+   "album": "Brigade",
+   "anio": 1990
+  },
+  {
+   "artista": "Journey",
+   "titulo": "Who's Crying Now",
+   "album": "Escape",
+   "anio": 1981
+  },
+  {
+   "artista": "Journey",
+   "titulo": "Send Her My Love",
+   "album": "Frontiers",
+   "anio": 1983
+  },
+  {
+   "artista": "Journey",
+   "titulo": "Lights",
+   "album": "Infinity",
+   "anio": 1978
+  },
+  {
+   "artista": "Journey",
+   "titulo": "When You Love a Woman",
+   "album": "Trial by Fire",
+   "anio": 1996
+  },
+  {
+   "artista": "Steve Perry",
+   "titulo": "Foolish Heart",
+   "album": "Street Talk",
+   "anio": 1984
+  },
+  {
+   "artista": "REO Speedwagon",
+   "titulo": "Time for Me to Fly",
+   "album": "You Can Tune a Piano, but You Can't Tuna Fish",
+   "anio": 1978
+  },
+  {
+   "artista": "Bon Jovi",
+   "titulo": "Wanted Dead or Alive",
+   "album": "Slippery When Wet",
+   "anio": 1986
+  },
+  {
+   "artista": "Bon Jovi",
+   "titulo": "This Ain't a Love Song",
+   "album": "These Days",
+   "anio": 1995
+  },
+  {
+   "artista": "Def Leppard",
+   "titulo": "Have You Ever Needed Someone So Bad",
+   "album": "Adrenalize",
+   "anio": 1992
+  },
+  {
+   "artista": "Def Leppard",
+   "titulo": "Two Steps Behind",
+   "album": "Retro Active",
+   "anio": 1993
+  },
+  {
+   "artista": "Aerosmith",
+   "titulo": "Amazing",
+   "album": "Get a Grip",
+   "anio": 1993
+  },
+  {
+   "artista": "Whitesnake",
+   "titulo": "The Deeper the Love",
+   "album": "Slip of the Tongue",
+   "anio": 1989
+  },
+  {
+   "artista": "Poison",
+   "titulo": "I Won't Forget You",
+   "album": "Look What the Cat Dragged In",
+   "anio": 1986
+  },
+  {
+   "artista": "Warrant",
+   "titulo": "I Saw Red",
+   "album": "Cherry Pie",
+   "anio": 1990
+  },
+  {
+   "artista": "Firehouse",
+   "titulo": "When I Look Into Your Eyes",
+   "album": "Hold Your Fire",
+   "anio": 1992,
+   "alias": [
+    "FireHouse"
+   ]
+  },
+  {
+   "artista": "Bryan Adams",
+   "titulo": "Please Forgive Me",
+   "album": "So Far So Good",
+   "anio": 1993
+  },
+  {
+   "artista": "Chicago",
+   "titulo": "If You Leave Me Now",
+   "album": "Chicago X",
+   "anio": 1976
+  },
+  {
+   "artista": "Chicago",
+   "titulo": "Hard Habit to Break",
+   "album": "Chicago 17",
+   "anio": 1984
+  },
+  {
+   "artista": "Styx",
+   "titulo": "Babe",
+   "album": "Cornerstone",
+   "anio": 1979
+  },
+  {
+   "artista": "Pat Benatar",
+   "titulo": "We Belong",
+   "album": "Tropico",
+   "anio": 1984
+  },
+  {
+   "artista": "Survivor",
+   "titulo": "I Can't Hold Back",
+   "album": "Vital Signs",
+   "anio": 1984
+  },
+  {
+   "artista": "Toto",
+   "titulo": "I'll Be Over You",
+   "album": "Fahrenheit",
+   "anio": 1986
+  },
+  {
+   "artista": "Roxette",
+   "titulo": "It Must Have Been Love",
+   "album": "Don't Bore Us, Get to the Chorus! (single de 1990, de Pretty Woman)",
+   "anio": 1995
+  },
+  {
+   "artista": "Richard Marx",
+   "titulo": "Right Here Waiting",
+   "album": "Repeat Offender",
+   "anio": 1989
+  },
+  {
+   "artista": "Gary Moore",
+   "titulo": "Still Got the Blues (For You)",
+   "album": "Still Got the Blues",
+   "anio": 1990,
+   "otros_titulos": [
+    "Still Got the Blues"
+   ]
+  },
+  {
+   "artista": "Benny Mardones",
+   "titulo": "Into the Night",
+   "album": "Never Run, Never Hide",
+   "anio": 1980
+  },
+  {
+   "artista": "Sheriff",
+   "titulo": "When I'm with You",
+   "album": "Sheriff",
+   "anio": 1983
+  },
+  {
+   "artista": "Glass Tiger",
+   "titulo": "Don't Forget Me (When I'm Gone)",
+   "album": "The Thin Red Line",
+   "anio": 1986
+  },
+  {
+   "artista": "Honeymoon Suite",
+   "titulo": "What Does It Take",
+   "album": "The Big Prize",
+   "anio": 1986
+  },
+  {
+   "artista": "John Waite",
+   "titulo": "Missing You",
+   "album": "No Brakes",
+   "anio": 1984
+  },
+  {
+   "artista": "The Jeff Healey Band",
+   "titulo": "Angel Eyes",
+   "album": "See the Light",
+   "anio": 1988,
+   "alias": [
+    "Jeff Healey"
+   ]
+  },
+  {
+   "artista": "Giant",
+   "titulo": "I'll See You in My Dreams",
+   "album": "Last of the Runaways",
+   "anio": 1989
+  },
+  {
+   "artista": "Kansas",
+   "titulo": "Dust in the Wind",
+   "album": "Point of Know Return",
+   "anio": 1977
+  },
+  {
+   "artista": "Lynyrd Skynyrd",
+   "titulo": "Free Bird",
+   "album": "(Pronounced 'Lĕh-'nérd 'Skin-'nérd)",
+   "anio": 1973,
+   "otros_titulos": [
+    "Freebird"
+   ]
+  }
+ ]
+}

@@ -113,7 +113,8 @@ def _user_fav_track_ids(conn, user_id):
 # unlike Unicode flag emoji which require Noto Color Emoji on Linux.
 # Tabla completa (250 países + nombres viejos de ciudades) en paises.py, compartida con la ingesta.
 from paises import COUNTRY_ISO  # noqa: E402
-import paises as _paises  # noqa: E402
+import paises as _paises
+import listas_curadas as _listas  # listas curadas (tops) para playlists recomendadas en Descubrir  # noqa: E402
 
 # Language code → ISO country code (language → representative country)
 LANG_ISO = {
@@ -1143,6 +1144,14 @@ def get_db_connection():
         CREATE INDEX IF NOT EXISTS idx_playlist_comentarios_pl ON playlist_comentarios (playlist_id, id);
     ''')
     _dsc_migrar(conn)   # Ticket C-11 (Descubrir)
+    # 11-12-2026: listas curadas → playlist del admin, y playlists recomendadas en Descubrir.
+    conn.executescript('''
+        CREATE TABLE IF NOT EXISTS listas_curadas_playlist (
+            slug TEXT PRIMARY KEY, playlist_id INTEGER NOT NULL, actualizada_at TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS descubrir_playlists (
+            playlist_id INTEGER PRIMARY KEY, descripcion TEXT, orden INTEGER NOT NULL DEFAULT 0,
+            publicada_at TEXT NOT NULL, publicada_por INTEGER);
+    ''')
     _integ.migrar(conn)  # Ticket 42b (clave de Alexa)
     for _sql in ("ALTER TABLE playlist_tracks ADD COLUMN added_by INTEGER",
                  "ALTER TABLE playlists ADD COLUMN copia_de INTEGER"):
@@ -3344,6 +3353,9 @@ def _playlist_acceso(conn, playlist_id, user_id):
                      (playlist_id, user_id)).fetchone()
     if c:
         return pl, ('editar' if c['permiso'] == 'editar' else 'ver')
+    # 11-12-2026: las recomendadas en Descubrir las puede ver (y copiar) cualquier usuario.
+    if conn.execute('SELECT 1 FROM descubrir_playlists WHERE playlist_id=?', (playlist_id,)).fetchone():
+        return pl, 'ver'
     return None, None
 
 
@@ -3507,6 +3519,8 @@ def api_v1_playlist_detail(playlist_id):
                                           (playlist_id, g.api_user['id'])).fetchone()),
             'comentarios_n': conn.execute('SELECT COUNT(*) FROM playlist_comentarios WHERE playlist_id=?',
                                           (playlist_id,)).fetchone()[0],
+            # 11-12-2026: recomendada en Descubrir (las apps muestran «Agregar a mis playlists»).
+            **_pl_recomendada_info(conn, playlist_id),
         })
     finally:
         conn.close()
@@ -3545,6 +3559,8 @@ def api_v1_playlist_delete(playlist_id):
         conn.execute('DELETE FROM playlist_compartidas WHERE playlist_id=?', (playlist_id,))
         conn.execute('DELETE FROM playlist_comentarios WHERE playlist_id=?', (playlist_id,))
         conn.execute("DELETE FROM social_likes WHERE tipo='playlist' AND ref_id=?", (playlist_id,))
+        conn.execute('DELETE FROM descubrir_playlists WHERE playlist_id=?', (playlist_id,))
+        conn.execute('DELETE FROM listas_curadas_playlist WHERE playlist_id=?', (playlist_id,))
         conn.execute('DELETE FROM playlists WHERE id=?', (playlist_id,))
         conn.commit()
         return jsonify({'deleted': True})
@@ -15937,6 +15953,7 @@ def api_v1_descubrir():
                                 '' if (e['fecha'] or '') > hoy else _dsc_neg(e['fecha'])))
         return jsonify({'status': 'ok', 'hoy': hoy, 'hoy_txt': _dsc_fecha_txt(hoy, False),
                         'efemerides': efe, 'para_ti': para_ti, 'general': general, 'eventos': eventos,
+                        'playlists_recomendadas': _pl_recomendadas(conn),
                         'ciudad': _dsc_usuario_ciudad(conn, yo), 'ciudades': DESCUBRIR_CIUDADES})
     finally:
         conn.close()
@@ -16165,6 +16182,202 @@ def api_v1_admin_descubrir_publicadas():
         items = [_dsc_item_json(conn, it, admin=True) for it in conn.execute(
             "SELECT * FROM descubrir_items WHERE estado='publicado' ORDER BY publicada_at DESC").fetchall()]
         return jsonify({'status': 'ok', 'items': items})
+    finally:
+        conn.close()
+
+
+# ─────────────── Playlists recomendadas y listas curadas (11-12-2026) ───────────────
+# El admin arma playlists desde listas curadas (listas/<slug>.json, ver listas_curadas.py) o a mano, y las
+# publica en Descubrir: aparecen como tarjetas arriba de Descubrir en las tres apps. Cualquier usuario puede
+# abrirlas (rol «ver»), reproducirlas y guardarlas como playlist propia (POST /playlists/<id>/copiar).
+
+def _pl_recomendada_json(conn, pl_id, descripcion=None, orden=None):
+    pl = conn.execute('SELECT id, name, user_id FROM playlists WHERE id=?', (pl_id,)).fetchone()
+    if not pl:
+        return None
+    n, dur = conn.execute('SELECT COUNT(*), COALESCE(SUM(t.duration), 0) FROM playlist_tracks pt '
+                          'JOIN tracks t ON t.id = pt.track_id WHERE pt.playlist_id=?', (pl_id,)).fetchone()
+    portadas, vistos = [], set()
+    for r in conn.execute('SELECT al.id AS album_id, al.cover_path FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id '
+                          'JOIN albums al ON al.id = t.album_id WHERE pt.playlist_id=? ORDER BY pt.position', (pl_id,)):
+        if r['album_id'] in vistos or not r['cover_path']:
+            continue
+        vistos.add(r['album_id'])
+        portadas.append(cover_url_filter(clean_db_path(r['cover_path'])))
+        if len(portadas) == 4:
+            break
+    lista = conn.execute('SELECT slug FROM listas_curadas_playlist WHERE playlist_id=?', (pl_id,)).fetchone()
+    etiquetas = ((_listas.leer(lista['slug']) or {}).get('etiquetas') or []) if lista else []
+    return {'id': pl['id'], 'name': pl['name'], 'descripcion': descripcion or '', 'track_count': n,
+            'duracion': int(dur or 0), 'duracion_fmt': _fmt_seconds(dur or 0), 'portadas': portadas,
+            'etiquetas': etiquetas, 'orden': orden,
+            'guardada_n': conn.execute('SELECT COUNT(*) FROM playlists WHERE copia_de=?', (pl_id,)).fetchone()[0]}
+
+
+def _pl_recomendadas(conn):
+    out = []
+    for r in conn.execute('SELECT playlist_id, descripcion, orden FROM descubrir_playlists '
+                          'ORDER BY orden, publicada_at DESC').fetchall():
+        j = _pl_recomendada_json(conn, r['playlist_id'], r['descripcion'], r['orden'])
+        if j and j['track_count']:
+            out.append(j)
+    return out
+
+
+def _pl_recomendada_info(conn, pl_id):
+    r = conn.execute('SELECT descripcion FROM descubrir_playlists WHERE playlist_id=?', (pl_id,)).fetchone()
+    return {'recomendada': bool(r), 'descripcion': (r['descripcion'] or '') if r else ''}
+
+
+@app.route('/api/v1/admin/listas')
+@api_admin_required
+def api_v1_admin_listas():
+    """Listas curadas con su avance (cuántas canciones hay en la biblioteca) y su playlist, si ya se armó."""
+    conn = get_db_connection()
+    try:
+        mapa = {r['slug']: r for r in conn.execute('SELECT * FROM listas_curadas_playlist').fetchall()}
+        pubs = {r['playlist_id'] for r in conn.execute('SELECT playlist_id FROM descubrir_playlists').fetchall()}
+        out = []
+        for r in _listas.resumen_todas(conn):
+            m = mapa.get(r['slug'])
+            pid = m['playlist_id'] if m and conn.execute('SELECT 1 FROM playlists WHERE id=?', (m['playlist_id'],)).fetchone() else None
+            out.append(dict(r, playlist_id=pid, actualizada_at=m['actualizada_at'] if pid else None,
+                            publicada=pid in pubs if pid else False))
+        return jsonify({'status': 'ok', 'listas': out})
+    finally:
+        conn.close()
+
+
+@app.route('/api/v1/admin/listas/<slug>')
+@api_admin_required
+def api_v1_admin_lista(slug):
+    """Detalle: las que faltan (artista / álbum original / pista) y la versión elegida de las que hay."""
+    conn = get_db_connection()
+    try:
+        if request.args.get('refrescar') in ('1', 'true'):
+            _listas.olvidar()
+        c = _listas.cobertura(conn, slug)
+        if not c:
+            return jsonify({'status': 'error', 'message': 'No existe esa lista.'}), 404
+        return jsonify({'status': 'ok', **c})
+    finally:
+        conn.close()
+
+
+@app.route('/api/v1/admin/listas/<slug>/playlist', methods=['POST'])
+@api_admin_required
+def api_v1_admin_lista_playlist(slug):
+    """Crea (o actualiza) en la cuenta del admin la playlist de la lista, en el orden de la lista y con la mejor
+    versión de cada canción. Si ya existe, se rehace con lo que hay hoy (las copias de los usuarios no cambian)."""
+    yo = g.api_user['id']
+    conn = get_db_connection()
+    try:
+        _listas.olvidar()
+        c = _listas.cobertura(conn, slug)
+        if not c:
+            return jsonify({'status': 'error', 'message': 'No existe esa lista.'}), 404
+        if not c['tienes']:
+            return jsonify({'status': 'error', 'message': 'Todavía no hay ninguna canción de esta lista en la biblioteca.'}), 400
+        m = conn.execute('SELECT playlist_id FROM listas_curadas_playlist WHERE slug=?', (slug,)).fetchone()
+        pl = conn.execute('SELECT id FROM playlists WHERE id=? AND user_id=?', (m['playlist_id'], yo)).fetchone() if m else None
+        if pl:
+            pid = pl['id']
+            conn.execute('DELETE FROM playlist_tracks WHERE playlist_id=?', (pid,))
+            conn.execute("UPDATE playlists SET updated_at=datetime('now') WHERE id=?", (pid,))
+        else:
+            pid = conn.execute('INSERT INTO playlists (user_id, name) VALUES (?, ?)', (yo, c['lista']['titulo'])).lastrowid
+        vistos = set()
+        for pos, t in enumerate(x for x in c['tienes'] if not (x['track_id'] in vistos or vistos.add(x['track_id']))):
+            conn.execute('INSERT INTO playlist_tracks (playlist_id, track_id, position) VALUES (?, ?, ?)',
+                         (pid, t['track_id'], pos))
+        conn.execute('INSERT INTO listas_curadas_playlist (slug, playlist_id, actualizada_at) VALUES (?, ?, ?) '
+                     'ON CONFLICT(slug) DO UPDATE SET playlist_id=excluded.playlist_id, actualizada_at=excluded.actualizada_at',
+                     (slug, pid, _utcnow_iso()))
+        conn.commit()
+        return jsonify({'status': 'ok', 'playlist_id': pid, 'name': c['lista']['titulo'], 'track_count': len(vistos),
+                        'faltan': len(c['faltan']), 'creada': not pl})
+    finally:
+        conn.close()
+
+
+@app.route('/api/v1/admin/descubrir/playlists')
+@api_admin_required
+def api_v1_admin_descubrir_playlists():
+    """Publicadas (en su orden) y las playlists propias del admin que se pueden publicar."""
+    yo = g.api_user['id']
+    conn = get_db_connection()
+    try:
+        conn.execute('DELETE FROM descubrir_playlists WHERE playlist_id NOT IN (SELECT id FROM playlists)')
+        conn.commit()
+        publicadas = []
+        for r in conn.execute('SELECT * FROM descubrir_playlists ORDER BY orden, publicada_at DESC').fetchall():
+            j = _pl_recomendada_json(conn, r['playlist_id'], r['descripcion'], r['orden'])
+            if j:
+                publicadas.append(j)
+        ids = {p['id'] for p in publicadas}
+        mias = [dict(r) for r in conn.execute(
+            'SELECT p.id, p.name, (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id=p.id) AS track_count '
+            'FROM playlists p WHERE p.user_id=? ORDER BY p.updated_at DESC', (yo,)).fetchall() if r['id'] not in ids]
+        return jsonify({'status': 'ok', 'publicadas': publicadas, 'mias': mias})
+    finally:
+        conn.close()
+
+
+@app.route('/api/v1/admin/descubrir/playlists/publicar', methods=['POST'])
+@api_admin_required
+def api_v1_admin_descubrir_playlist_publicar():
+    """{playlist_id, descripcion?}: publica una playlist propia (queda primera) o cambia su descripción."""
+    yo = g.api_user['id']
+    d = request.get_json(silent=True) or {}
+    try:
+        pid = int(d.get('playlist_id'))
+    except (TypeError, ValueError):
+        return jsonify({'status': 'error', 'message': 'Falta la playlist.'}), 400
+    desc = ' '.join(str(d.get('descripcion') or '').split())[:280]
+    conn = get_db_connection()
+    try:
+        pl = conn.execute('SELECT id FROM playlists WHERE id=? AND user_id=?', (pid, yo)).fetchone()
+        if not pl:
+            return jsonify({'status': 'error', 'message': 'Solo puedes publicar playlists tuyas.'}), 404
+        if not conn.execute('SELECT 1 FROM playlist_tracks WHERE playlist_id=?', (pid,)).fetchone():
+            return jsonify({'status': 'error', 'message': 'La playlist está vacía.'}), 400
+        if conn.execute('SELECT 1 FROM descubrir_playlists WHERE playlist_id=?', (pid,)).fetchone():
+            conn.execute('UPDATE descubrir_playlists SET descripcion=? WHERE playlist_id=?', (desc, pid))
+        else:
+            primero = conn.execute('SELECT COALESCE(MIN(orden), 0) FROM descubrir_playlists').fetchone()[0]
+            conn.execute('INSERT INTO descubrir_playlists (playlist_id, descripcion, orden, publicada_at, publicada_por) '
+                         'VALUES (?, ?, ?, ?, ?)', (pid, desc, primero - 1, _utcnow_iso(), yo))
+        conn.commit()
+        return jsonify({'status': 'ok'})
+    finally:
+        conn.close()
+
+
+@app.route('/api/v1/admin/descubrir/playlists/quitar', methods=['POST'])
+@api_admin_required
+def api_v1_admin_descubrir_playlist_quitar():
+    """{playlist_id}: la saca de Descubrir (la playlist y las copias de los usuarios siguen)."""
+    d = request.get_json(silent=True) or {}
+    conn = get_db_connection()
+    try:
+        conn.execute('DELETE FROM descubrir_playlists WHERE playlist_id=?', (d.get('playlist_id'),))
+        conn.commit()
+        return jsonify({'status': 'ok'})
+    finally:
+        conn.close()
+
+
+@app.route('/api/v1/admin/descubrir/playlists/orden', methods=['POST'])
+@api_admin_required
+def api_v1_admin_descubrir_playlist_orden():
+    """{ids: [...]}: el orden de las tarjetas en Descubrir (la primera, a la izquierda)."""
+    ids = (request.get_json(silent=True) or {}).get('ids') or []
+    conn = get_db_connection()
+    try:
+        for i, pid in enumerate(ids[:200]):
+            conn.execute('UPDATE descubrir_playlists SET orden=? WHERE playlist_id=?', (i, pid))
+        conn.commit()
+        return jsonify({'status': 'ok'})
     finally:
         conn.close()
 

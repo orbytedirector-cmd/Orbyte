@@ -1,0 +1,95 @@
+{% extends 'base.html' %}
+{% block titulo %}Listas{% endblock %}
+{% block contenido %}
+<div class="barra"><div>
+  <h1 class="titulo">Listas</h1>
+  <div class="sub">Los tops que armas con Claude (power ballads, géneros, estilos…). Aquí ves qué canciones te faltan de cada uno para buscarlas y descargarlas; lo que ya tienes en cualquier edición se cuenta solo. Cuando estés conforme, arma la playlist y publícala desde el editor de Descubrir en Orbyte. Solo lee la biblioteca.</div>
+</div><div><button type="button" class="btn" id="l-refrescar">Volver a revisar</button></div></div>
+
+<div id="l-listas"><div class="tenue">Cargando…</div></div>
+
+<style>
+  .l-lista { margin-bottom: 1rem; }
+  .l-cab { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; cursor: pointer; }
+  .l-cab .t { font-weight: 700; font-size: 1.05rem; }
+  .l-cab .s { color: var(--texto-2); font-size: .85rem; margin-top: .2rem; max-width: 70ch; }
+  .l-avance { min-width: 12rem; text-align: right; }
+  .l-barra { height: .45rem; background: var(--borde); border-radius: 99px; overflow: hidden; margin-top: .35rem; }
+  .l-barra > i { display: block; height: 100%; background: var(--oro); }
+  .l-etq { display: inline-block; font-size: .75rem; border: 1px solid var(--borde); border-radius: 99px; padding: .05rem .5rem; margin: .35rem .25rem 0 0; color: var(--texto-2); }
+  .l-fila td { vertical-align: top; }
+  .l-fila .t { font-weight: 600; }
+  .l-fila .s { color: var(--texto-2); font-size: .82rem; margin-top: .15rem; }
+  .l-acc { white-space: nowrap; text-align: right; }
+  .l-acc .btn { margin-left: .25rem; }
+  .l-ok { color: var(--ok, #5bd17a); }
+  @media (max-width: 720px) { .l-acc { white-space: normal; } .l-avance { text-align: left; } }
+</style>
+{% endblock %}
+{% block js %}
+<script>
+(function () {
+  const $ = id => document.getElementById(id);
+  const abiertas = new Set();
+  const detalle = {};
+  const buscar = (q, modo) => `/buscar?${new URLSearchParams({q, modo})}`;
+
+  async function cargar(refrescar) {
+    let d;
+    try { d = await (await fetch('/api/listas' + (refrescar ? '?refrescar=1' : ''))).json(); }
+    catch (e) { $('l-listas').innerHTML = '<div class="flash error">No se pudo leer las listas.</div>'; return; }
+    if (!d.ok) { $('l-listas').innerHTML = `<div class="flash error">${esc(d.error || 'Error')}</div>`; return; }
+    if (!d.listas.length) { $('l-listas').innerHTML = '<section class="panel tenue">Todavía no hay listas. Pídele a Claude que arme un top y aparecerá aquí después de actualizar el servidor (git pull).</section>'; return; }
+    if (refrescar) Object.keys(detalle).forEach(k => delete detalle[k]);
+    $('l-listas').innerHTML = d.listas.map(l => {
+      const pct = l.total ? Math.round(100 * l.tienes / l.total) : 0;
+      return `<section class="panel l-lista" data-slug="${esc(l.slug)}">
+        <div class="l-cab" data-abrir="${esc(l.slug)}">
+          <div><div class="t">${esc(l.titulo)}</div>
+            ${l.descripcion ? `<div class="s">${esc(l.descripcion)}</div>` : ''}
+            <div>${(l.etiquetas || []).map(e => `<span class="l-etq">${esc(e)}</span>`).join('')}</div></div>
+          <div class="l-avance">${l.faltan ? `Tienes <b>${l.tienes}</b> de ${l.total} · faltan <b>${l.faltan}</b>` : `<span class="l-ok">✓ Completa (${l.total})</span>`}
+            <div class="l-barra"><i style="width:${pct}%"></i></div></div>
+        </div>
+        <div class="l-det" id="det-${esc(l.slug)}" ${abiertas.has(l.slug) ? '' : 'hidden'}></div>
+      </section>`;
+    }).join('');
+    document.querySelectorAll('[data-abrir]').forEach(el => el.onclick = () => alternar(el.dataset.abrir));
+    for (const s of abiertas) pintarDetalle(s);
+  }
+
+  async function alternar(slug) {
+    const box = $('det-' + slug);
+    if (abiertas.has(slug)) { abiertas.delete(slug); box.hidden = true; return; }
+    abiertas.add(slug); box.hidden = false;
+    pintarDetalle(slug);
+  }
+
+  async function pintarDetalle(slug) {
+    const box = $('det-' + slug);
+    if (!box) return;
+    if (!detalle[slug]) {
+      box.innerHTML = '<div class="tenue" style="margin-top:.8rem">Revisando…</div>';
+      try { detalle[slug] = await (await fetch('/api/listas/' + encodeURIComponent(slug))).json(); }
+      catch (e) { box.innerHTML = '<div class="flash error">No se pudo revisar.</div>'; return; }
+    }
+    const d = detalle[slug];
+    if (!d.ok) { box.innerHTML = `<div class="flash error">${esc(d.error || 'Error')}</div>`; return; }
+    if (!d.faltan.length) { box.innerHTML = '<div class="l-ok" style="margin-top:.8rem">✓ Tienes todas las canciones de esta lista.</div>'; return; }
+    box.innerHTML = `<div class="tabla-wrap" style="margin-top:.8rem"><table><tbody>${d.faltan.map(f => `
+      <tr class="l-fila">
+        <td><div class="t">${esc(f.titulo)}</div>
+          <div class="s">${esc(f.artista)} · ${esc(f.album_original)}${f.anio ? ` (${f.anio})` : ''}</div>
+          ${f.solo_otros && f.solo_otros.length ? `<div class="s">Con el mismo título tienes: ${f.solo_otros.map(esc).join(' | ')}</div>` : ''}</td>
+        <td class="l-acc">
+          <a class="btn oro" href="${buscar(`${f.artista} ${f.album_original.replace(/\s*\(.*?\)\s*/g, ' ').trim()}`, 'album')}">Buscar álbum</a>
+          <a class="btn" href="${buscar(`${f.artista} ${f.titulo}`, 'pista')}">Buscar pista</a>
+        </td>
+      </tr>`).join('')}</tbody></table></div>`;
+  }
+
+  $('l-refrescar').onclick = () => cargar(true);
+  cargar(false);
+})();
+</script>
+{% endblock %}
