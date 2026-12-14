@@ -191,7 +191,7 @@ SPEAK_GENERIC_ERROR = (
     "Tuve un problema para conectarme con Orbyte. Revisa que el servidor esté prendido "
     "y prueba de nuevo."
 )
-SPEAK_WELCOME = "¿Qué quieres escuchar?"
+SPEAK_WELCOME = "¿Qué quieres escuchar? También puedes pedirme una de tus playlists."
 SPEAK_NO_MORE_TRACKS = "No hay más pistas en la cola. Pedime otra playlist cuando quieras."
 SPEAK_NO_PREVIOUS = "No tengo una pista anterior a la que volver."
 
@@ -249,6 +249,11 @@ def make_token(track_id, remaining_ids, history_ids, session_nonce):
     solo aceptan actualizar el estado si el nonce del evento coincide con
     el de la sesión activa — un aviso de una sesión vieja se ignora en vez
     de corromper el estado."""
+    lista = _listas_por_nonce.get(session_nonce)
+    if lista:
+        # 14-12-2026: cola de una playlist — viaja la playlist, la semilla y la posición (ver «Playlists por voz»).
+        payload = {"t": track_id, "p": lista[0], "z": lista[1], "i": len(history_ids), "s": session_nonce}
+        return json.dumps(payload, separators=(",", ":"))
     payload = {
         "t": track_id,
         "r": remaining_ids[:MAX_QUEUE_ITEMS],
@@ -261,9 +266,25 @@ def make_token(track_id, remaining_ids, history_ids, session_nonce):
 def parse_token(token):
     try:
         data = json.loads(token)
-        return data.get("t"), data.get("r", []), data.get("h", []), data.get("s")
     except (TypeError, ValueError, AttributeError):
         return None, [], [], None
+    if not isinstance(data, dict):
+        return None, [], [], None
+    if "p" in data:
+        # 14-12-2026: cola de una playlist — se rehace con los ids que da Orbyte para esa playlist y semilla.
+        track_id, nonce = data.get("t"), data.get("s")
+        lista = (data.get("p"), data.get("z", 0))
+        _listas_por_nonce[nonce] = lista
+        try:
+            ids = _ids_playlist(*lista)
+        except Exception as e:  # noqa: BLE001 - sin la lista, la cola termina en esta pista
+            logger.warning("parse_token: no se pudo leer la playlist %s: %s", lista, e)
+            return track_id, [], [], nonce
+        i = data.get("i", 0)
+        if not (0 <= i < len(ids) and ids[i] == track_id):
+            i = ids.index(track_id) if track_id in ids else len(ids)
+        return track_id, ids[i + 1:], ids[:i], nonce
+    return data.get("t"), data.get("r", []), data.get("h", []), data.get("s")
 
 
 def fetch_track_metadata(track_id):
@@ -417,7 +438,7 @@ def _enviar_buscando(handler_input, texto):
     return False
 
 
-def build_play_response(handler_input, tracks, speak_text):
+def build_play_response(handler_input, tracks, speak_text, lista=None):
     """Alexa rechaza más de una directiva AudioPlayer.Play por respuesta
     ("Too many AudioPlayer.Play directives" — error real, detectado en
     pruebas contra un Echo Show físico; el simulador web no lo marca).
@@ -433,6 +454,8 @@ def build_play_response(handler_input, tracks, speak_text):
     ids = [t["id"] for t in tracks]
 
     session_nonce = new_session_nonce()
+    if lista:
+        _listas_por_nonce[session_nonce] = lista   # 14-12-2026: el token lleva la playlist, no los ids
     attrs = handler_input.attributes_manager.persistent_attributes
     attrs.clear()
     attrs["session_nonce"] = session_nonce
@@ -561,6 +584,268 @@ def _do_previous(handler_input):
     return response_builder.response
 
 
+# ── Playlists por voz (14-12-2026, pedido de Niko) ──────────────────────
+# «Alexa, abre Orbitron» → «reproduce la playlist ballads» (o de una vez: «Alexa, pídele a Orbitron la playlist
+# ballads»). Orbyte busca por palabras clave entre las playlists del usuario de la clave (propias, compartidas y
+# recomendadas de Descubrir). Una clara → suena; varias → las ofrece numeradas; ninguna → lee el listado de a 6
+# (las más escuchadas primero) y basta con decir el número. En el Echo Show también se ven y se pueden tocar.
+# «en aleatorio», «random» o «mezclada» la reproduce desordenada; si no, en su orden.
+#
+# La cola de una playlist no viaja entera en el token (Alexa limita su tamaño): viaja la playlist, la semilla del
+# aleatorio y la posición, y la lista de ids se pide a Orbyte cuando hace falta (con caché en la Lambda).
+
+PL_POR_PAGINA = 6
+_PALABRAS_PLAYLIST = ("la playlist", "mi playlist", "playlist", "la lista", "mi lista", "las playlist",
+                      "plailist", "pleilist")
+_listas_por_nonce = {}        # nonce de la sesión → (playlist_id, semilla)
+_ids_cache = {}               # (playlist_id, semilla) → (hora, ids)
+
+
+def _orbyte_get(path, params=None, timeout=(3.0, 3.0)):
+    r = _http.get(f"{ORBYTE_BASE_URL}{path}", params=params or {},
+                  headers={"Authorization": f"Bearer {ORBYTE_TOKEN}"}, timeout=timeout)
+    if r.status_code in (401, 403):
+        raise OrbyteError("clave", f"HTTP {r.status_code}")
+    r.raise_for_status()
+    return r.json()
+
+
+def _orbyte_post(path, cuerpo, timeout=(3.0, 4.0)):
+    r = _http.post(f"{ORBYTE_BASE_URL}{path}", json=cuerpo,
+                   headers={"Authorization": f"Bearer {ORBYTE_TOKEN}"}, timeout=timeout)
+    if r.status_code in (401, 403):
+        raise OrbyteError("clave", f"HTTP {r.status_code}")
+    r.raise_for_status()
+    return r.json()
+
+
+def _ids_playlist(playlist_id, semilla):
+    clave = (playlist_id, semilla)
+    hit = _ids_cache.get(clave)
+    if hit and time.time() - hit[0] < 1800:
+        return hit[1]
+    ids = _orbyte_get(f"/api/v1/alexa/playlists/{playlist_id}/pistas", {"z": semilla}, timeout=(2.0, 3.0)).get("ids", [])
+    _ids_cache[clave] = (time.time(), ids)
+    return ids
+
+
+def _es_pedido_de_playlist(texto):
+    t = (texto or "").lower().strip()
+    return any(t.startswith(p + " ") or t == p for p in _PALABRAS_PLAYLIST) or t in ("mis playlists", "mis listas")
+
+
+def _hablar_lista(items):
+    return "; ".join(f"{p['numero']}, {xml_escape(p['name'])}" for p in items)
+
+
+def _lista_apl(handler_input, titulo, items):
+    if not device_supports_apl(handler_input) or not items:
+        return
+    datos = {"titulo": titulo, "items": [{
+        "id": str(p["id"]), "numero": str(p["numero"]), "name": p["name"],
+        "sub": f"{p['track_count']} pistas" + {"compartida": " · compartida", "recomendada": " · recomendada"}.get(p.get("origen"), ""),
+        "portada": f"{ORBYTE_BASE_URL}{p['portada']}" if p.get("portada") else LOGO_ART_URL,
+    } for p in items]}
+    handler_input.response_builder.add_directive(
+        RenderDocumentDirective(token="orbyte-playlists", document=PLAYLISTS_APL_DOCUMENT, datasources={"data": datos}))
+
+
+def _guardar_opciones(handler_input, items, modo, desde=0, total=0, aleatorio=False):
+    s = handler_input.attributes_manager.session_attributes
+    s["pl_opciones"] = {str(p["numero"]): p["id"] for p in items}
+    s["pl_nombres"] = {str(p["id"]): p["name"] for p in items}
+    s["pl_modo"] = modo
+    s["pl_desde"] = desde
+    s["pl_total"] = total
+    s["pl_aleatorio"] = bool(aleatorio)
+
+
+def _ofrecer_listado(handler_input, desde=0, aleatorio=False, intro=""):
+    d = _orbyte_get("/api/v1/alexa/playlists", {"desde": desde, "n": PL_POR_PAGINA})
+    items, total = d.get("playlists", []), d.get("total", 0)
+    rb = handler_input.response_builder
+    if not items:
+        texto = "No tienes playlists en Orbyte todavía." if not total else "No hay más playlists. Di un número para elegir."
+        return rb.speak(intro + texto).ask("¿Cuál número?").response if total else rb.speak(intro + texto).response
+    _guardar_opciones(handler_input, items, "lista", desde, total, aleatorio)
+    quedan = total - (desde + len(items))
+    cola = " Di el número, o «más» para las siguientes." if quedan > 0 else " Di el número de la que quieres."
+    cabeza = f"Tienes {total} playlists. " if desde == 0 else ""
+    rb.speak(f"{intro}{cabeza}{_hablar_lista(items)}.{cola}").ask("¿Qué número?")
+    _lista_apl(handler_input, "Tus playlists", items)
+    return rb.response
+
+
+def _reproducir_playlist(handler_input, playlist_id, aleatorio, nombre=None):
+    semilla = uuid.uuid4().int % 2_000_000_000 + 1 if aleatorio else 0
+    d = _orbyte_get(f"/api/v1/alexa/playlists/{playlist_id}/pistas", {"z": semilla, "iniciar": 1}, timeout=(3.0, 4.0))
+    ids = d.get("ids", [])
+    if not ids:
+        return handler_input.response_builder.speak(f"La playlist {xml_escape(nombre or d.get('name', ''))} está vacía.").response
+    _ids_cache[(playlist_id, semilla)] = (time.time(), ids)
+    primera = d.get("primera") or {"id": ids[0]}
+    tracks = [primera] + [{"id": i} for i in ids[1:]]
+    nombre = d.get("name") or nombre or ""
+    texto = f"Reproduciendo {xml_escape(nombre)}" + (" en aleatorio" if aleatorio else "") + f", {len(ids)} pistas."
+    handler_input.attributes_manager.session_attributes.clear()
+    return build_play_response(handler_input, tracks, texto, lista=(playlist_id, semilla))
+
+
+def _manejar_pedido_playlist(handler_input, consulta):
+    try:
+        d = _orbyte_post("/api/v1/alexa/playlists/buscar", {"consulta": consulta})
+    except OrbyteError as e:
+        return handler_input.response_builder.speak(SPEAK_AUTH_ERROR if e.motivo == "clave" else SPEAK_GENERIC_ERROR).response
+    except requests.exceptions.RequestException:
+        return handler_input.response_builder.speak(SPEAK_CONNECT_ERROR).response
+    aleatorio = bool(d.get("aleatorio"))
+    if d.get("resultado") == "una":
+        p = d["playlist"]
+        return _reproducir_playlist(handler_input, p["id"], aleatorio, p["name"])
+    if d.get("resultado") == "varias":
+        items = d.get("opciones", [])
+        _guardar_opciones(handler_input, items, "varias", 0, len(items), aleatorio)
+        rb = handler_input.response_builder
+        rb.speak(f"Encontré {len(items)}: {_hablar_lista(items)}. ¿Cuál?").ask("¿Qué número?")
+        _lista_apl(handler_input, "¿Cuál?", items)
+        return rb.response
+    return _ofrecer_listado(handler_input, 0, aleatorio, intro="No encontré esa playlist. ")
+
+
+PLAYLISTS_APL_DOCUMENT = {
+    "type": "APL",
+    "version": "2024.1",
+    "mainTemplate": {
+        "parameters": ["payload"],
+        "item": {
+            "type": "Container", "width": "100vw", "height": "100vh", "backgroundColor": "black",
+            "paddingLeft": "5vw", "paddingRight": "5vw", "paddingTop": "4vh",
+            "items": [
+                {"type": "Text", "text": "${payload.data.titulo}", "color": "#F5C518", "fontSize": "34dp",
+                 "fontWeight": "bold", "paddingBottom": "12dp"},
+                {"type": "Sequence", "width": "100%", "grow": 1, "data": "${payload.data.items}", "items": [{
+                    "type": "TouchWrapper",
+                    "onPress": [{"type": "SendEvent", "arguments": ["playlist", "${data.id}"]}],
+                    "item": {
+                        "type": "Container", "direction": "row", "alignItems": "center",
+                        "paddingTop": "8dp", "paddingBottom": "8dp",
+                        "items": [
+                            {"type": "Text", "text": "${data.numero}", "color": "#C8920A", "fontSize": "32dp",
+                             "fontWeight": "bold", "width": "60dp"},
+                            {"type": "Image", "source": "${data.portada}", "width": "72dp", "height": "72dp",
+                             "borderRadius": "8dp", "scale": "best-fill"},
+                            {"type": "Container", "paddingLeft": "20dp", "grow": 1, "shrink": 1, "items": [
+                                {"type": "Text", "text": "${data.name}", "color": "#EFEFEF", "fontSize": "28dp", "maxLines": 1},
+                                {"type": "Text", "text": "${data.sub}", "color": "#888888", "fontSize": "20dp", "maxLines": 1},
+                            ]},
+                        ],
+                    },
+                }]},
+            ],
+        },
+    },
+}
+
+
+class PlayPlaylistIntentHandler(AbstractRequestHandler):
+    """«reproduce la playlist …», «pon mi playlist …»."""
+
+    def can_handle(self, handler_input):
+        return is_intent_name("PlayPlaylistIntent")(handler_input)
+
+    def handle(self, handler_input):
+        slots = handler_input.request_envelope.request.intent.slots or {}
+        consulta = (slots.get("Consulta").value or "").strip() if slots.get("Consulta") else ""
+        if not consulta:
+            return _ofrecer_listado(handler_input)
+        return _manejar_pedido_playlist(handler_input, consulta)
+
+
+class ListPlaylistsIntentHandler(AbstractRequestHandler):
+    """«mis playlists», «qué playlists tengo»."""
+
+    def can_handle(self, handler_input):
+        return is_intent_name("ListPlaylistsIntent")(handler_input)
+
+    def handle(self, handler_input):
+        try:
+            return _ofrecer_listado(handler_input)
+        except (OrbyteError, requests.exceptions.RequestException):
+            return handler_input.response_builder.speak(SPEAK_CONNECT_ERROR).response
+
+
+class ChoosePlaylistIntentHandler(AbstractRequestHandler):
+    """«la dos», «número tres», «cuatro» — elige de lo que se acaba de ofrecer (o del listado general)."""
+
+    def can_handle(self, handler_input):
+        return is_intent_name("ChoosePlaylistIntent")(handler_input)
+
+    def handle(self, handler_input):
+        slots = handler_input.request_envelope.request.intent.slots or {}
+        valor = slots.get("Numero").value if slots.get("Numero") else None
+        try:
+            numero = int(valor)
+        except (TypeError, ValueError):
+            return handler_input.response_builder.speak("No entendí el número. ¿Cuál?").ask("¿Qué número?").response
+        s = handler_input.attributes_manager.session_attributes
+        opciones = s.get("pl_opciones") or {}
+        aleatorio = bool(s.get("pl_aleatorio"))
+        try:
+            if str(numero) in opciones:
+                pid = opciones[str(numero)]
+                return _reproducir_playlist(handler_input, pid, aleatorio, (s.get("pl_nombres") or {}).get(str(pid)))
+            if s.get("pl_modo") == "varias":
+                return handler_input.response_builder.speak(
+                    f"Solo hay {len(opciones)} opciones. ¿Cuál número?").ask("¿Qué número?").response
+            d = _orbyte_get("/api/v1/alexa/playlists", {"desde": numero - 1, "n": 1})
+            items = d.get("playlists", [])
+            if numero < 1 or not items:
+                return handler_input.response_builder.speak(
+                    f"No hay una playlist número {numero}. Tienes {d.get('total', 0)}. ¿Cuál?").ask("¿Qué número?").response
+            return _reproducir_playlist(handler_input, items[0]["id"], aleatorio, items[0]["name"])
+        except (OrbyteError, requests.exceptions.RequestException):
+            return handler_input.response_builder.speak(SPEAK_CONNECT_ERROR).response
+
+
+class MorePlaylistsIntentHandler(AbstractRequestHandler):
+    """«más» / «siguientes» mientras se está leyendo el listado (también AMAZON.NextIntent en ese momento)."""
+
+    def can_handle(self, handler_input):
+        if is_intent_name("MorePlaylistsIntent")(handler_input):
+            return True
+        s = handler_input.attributes_manager.session_attributes or {}
+        return is_intent_name("AMAZON.NextIntent")(handler_input) and s.get("pl_modo") == "lista"
+
+    def handle(self, handler_input):
+        s = handler_input.attributes_manager.session_attributes
+        desde = int(s.get("pl_desde", 0)) + PL_POR_PAGINA if s.get("pl_modo") == "lista" else 0
+        try:
+            return _ofrecer_listado(handler_input, desde, bool(s.get("pl_aleatorio")))
+        except (OrbyteError, requests.exceptions.RequestException):
+            return handler_input.response_builder.speak(SPEAK_CONNECT_ERROR).response
+
+
+class PlaylistTouchHandler(AbstractRequestHandler):
+    """Toque en una playlist de la pantalla del Echo Show."""
+
+    def can_handle(self, handler_input):
+        if not is_request_type("Alexa.Presentation.APL.UserEvent")(handler_input):
+            return False
+        args = getattr(handler_input.request_envelope.request, "arguments", None) or []
+        return len(args) >= 2 and args[0] == "playlist"
+
+    def handle(self, handler_input):
+        args = handler_input.request_envelope.request.arguments
+        s = handler_input.attributes_manager.session_attributes or {}
+        try:
+            pid = int(args[1])
+            return _reproducir_playlist(handler_input, pid, bool(s.get("pl_aleatorio")), (s.get("pl_nombres") or {}).get(str(pid)))
+        except (TypeError, ValueError):
+            return handler_input.response_builder.response
+        except (OrbyteError, requests.exceptions.RequestException):
+            return handler_input.response_builder.speak(SPEAK_CONNECT_ERROR).response
+
+
 # ── Handlers ─────────────────────────────────────────────────────────────
 
 class LaunchRequestHandler(AbstractRequestHandler):
@@ -601,6 +886,11 @@ class PlayMusicIntentHandler(AbstractRequestHandler):
                 .ask("¿Qué quieres escuchar?")
                 .response
             )
+        # 14-12-2026: si lo que se dijo es «la playlist …», va a las playlists del usuario y no a Orbitron.
+        if _es_pedido_de_playlist(raw_query):
+            if raw_query.lower().strip() in ("mis playlists", "mis listas"):
+                return _ofrecer_listado(handler_input)
+            return _manejar_pedido_playlist(handler_input, raw_query)
 
         plazo = _plazo_pedido(handler_input)
         # «Buscando…» en paralelo con el pedido a Orbitron (no le resta tiempo).
@@ -931,6 +1221,11 @@ class CatchAllExceptionHandler(AbstractExceptionHandler):
 
 sb = CustomSkillBuilder(persistence_adapter=dynamodb_adapter)
 sb.add_request_handler(LaunchRequestHandler())
+sb.add_request_handler(PlayPlaylistIntentHandler())        # 14-12-2026: playlists por voz
+sb.add_request_handler(ListPlaylistsIntentHandler())
+sb.add_request_handler(ChoosePlaylistIntentHandler())
+sb.add_request_handler(MorePlaylistsIntentHandler())       # antes que NextIntentHandler: «siguiente» en el listado
+sb.add_request_handler(PlaylistTouchHandler())
 sb.add_request_handler(PlayMusicIntentHandler())
 sb.add_request_handler(PauseIntentHandler())
 sb.add_request_handler(PlaybackControllerPauseHandler())

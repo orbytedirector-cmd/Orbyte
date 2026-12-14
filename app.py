@@ -1,5 +1,6 @@
 import os
 import re
+import unicodedata
 import json
 import math
 import gzip
@@ -1792,7 +1793,9 @@ def _api_presence_touch(user):
 # ./clave_alexa.sh y solo abre lo que usa Alexa. Si Alexa llega con una clave
 # rechazada se avisa a los admins en la campana (como mucho cada 6 h).
 ALEXA_ENDPOINTS = {'api_v1_ai_playlist', 'api_v1_ai_playlist_expand', 'api_v1_ai_playlist_feedback', 'api_v1_me',
-                   'api_v1_alexa_stream', 'api_v1_alexa_track'}
+                   'api_v1_alexa_stream', 'api_v1_alexa_track',
+                   # 14-12-2026: playlists por voz.
+                   'api_v1_alexa_playlists', 'api_v1_alexa_playlists_buscar', 'api_v1_alexa_playlist_pistas'}
 _alexa_aviso_at = [0.0]
 _alexa_uso_at = {}
 
@@ -4752,6 +4755,168 @@ def api_v1_alexa_track(track_id):
         'album_name': t['album_name'],
         'cover_url': cover_url_filter(t['cover_path']),
     })
+
+# ─────────────── Alexa: playlists por voz (14-12-2026, pedido de Niko) ───────────────
+# «Alexa, pídele a Orbitron la playlist …». La búsqueda es por palabras clave sobre las playlists del usuario
+# de la clave de Alexa: las propias, las compartidas con él y las recomendadas de Descubrir. Sin el nombre
+# exacto: sin tildes ni mayúsculas, en cualquier orden, palabras a medias y errores de dictado. Si hay una clara
+# se reproduce; si hay varias parecidas se ofrecen numeradas; si no hay ninguna, Alexa lee el listado.
+
+_ALEXA_PL_VACIAS = {'la', 'el', 'los', 'las', 'lo', 'de', 'del', 'mi', 'mis', 'tu', 'playlist', 'playlists', 'plailist',
+                    'pleilist', 'lista', 'listas', 'para', 'con', 'y', 'en', 'a', 'al', 'un', 'una', 'que', 'se', 'llama',
+                    'reproduce', 'reproducir', 'pon', 'poner', 'toca', 'tocar', 'escuchar', 'quiero', 'por', 'favor'}
+_ALEXA_PL_ALEATORIO = {'aleatorio', 'aleatoria', 'random', 'mezclada', 'mezclado', 'desordenada', 'shuffle'}
+_ALEXA_PL_NUMEROS = {'uno': '1', 'dos': '2', 'tres': '3', 'cuatro': '4', 'cinco': '5', 'seis': '6',
+                     'siete': '7', 'ocho': '8', 'nueve': '9', 'diez': '10', 'veinte': '20', 'treinta': '30',
+                     'cuarenta': '40', 'cincuenta': '50', 'sesenta': '60', 'setenta': '70', 'ochenta': '80',
+                     'noventa': '90', 'cien': '100'}
+
+
+def _alexa_pl_tokens(texto):
+    t = unicodedata.normalize('NFKD', texto or '').encode('ascii', 'ignore').decode().lower()
+    t = re.sub(r'(\d+)\s*s\b', r'\1', t)                   # «80s» → 80
+    # «ochentas», «noventas» → 80, 90
+    return [_ALEXA_PL_NUMEROS.get(w, _ALEXA_PL_NUMEROS.get(w[:-1], w) if w.endswith('s') else w)
+            for w in re.findall(r'[a-z0-9]+', t)]
+
+
+def _alexa_pl_puntaje(consulta, nombre):
+    """0..1: qué tanto la consulta (palabras clave) describe el nombre de la playlist."""
+    import difflib
+    q = [w for w in consulta if w not in _ALEXA_PL_VACIAS] or consulta
+    n = [w for w in _alexa_pl_tokens(nombre) if w not in _ALEXA_PL_VACIAS] or _alexa_pl_tokens(nombre)
+    if not q or not n:
+        return 0.0
+
+    def par(a, b):
+        if a == b:
+            return 1.0
+        if len(a) >= 3 and len(b) >= 3 and (a.startswith(b) or b.startswith(a)):
+            return 0.9
+        r = difflib.SequenceMatcher(None, a, b).ratio()
+        return r * 0.85 if r >= 0.75 and min(len(a), len(b)) >= 4 else 0.0
+
+    cubre_q = sum(max(par(a, b) for b in n) for a in q) / len(q)
+    cubre_n = sum(max(par(b, a) for a in q) for b in n) / len(n)
+    entero = difflib.SequenceMatcher(None, ' '.join(q), ' '.join(n)).ratio()
+    return round(max(0.7 * cubre_q + 0.3 * cubre_n, entero * 0.85), 3)
+
+
+_ALEXA_PL_SQL = """
+    SELECT p.id, p.name, p.user_id, p.play_count,
+           (SELECT COUNT(*) FROM playlist_tracks pt WHERE pt.playlist_id = p.id) AS n,
+           (SELECT COUNT(*) FROM playlist_escuchas e WHERE e.playlist_id = p.id AND e.usuario_id = :u) AS escuchas,
+           CASE WHEN p.user_id = :u THEN 'propia'
+                WHEN EXISTS (SELECT 1 FROM playlist_compartidas c WHERE c.playlist_id = p.id AND c.usuario_id = :u)
+                     THEN 'compartida'
+                ELSE 'recomendada' END AS origen
+    FROM playlists p
+    WHERE p.user_id = :u
+       OR EXISTS (SELECT 1 FROM playlist_compartidas c WHERE c.playlist_id = p.id AND c.usuario_id = :u)
+       OR EXISTS (SELECT 1 FROM descubrir_playlists d WHERE d.playlist_id = p.id)
+"""
+
+
+def _alexa_pl_disponibles(conn, uid):
+    """Las playlists que Alexa puede reproducir para este usuario, con pistas, de la más escuchada a la menos."""
+    out = [dict(r) for r in conn.execute(_ALEXA_PL_SQL, {'u': uid}).fetchall() if r['n']]
+    for r in out:
+        r['veces'] = (r['play_count'] or 0) if r['origen'] == 'propia' else (r['escuchas'] or 0)
+    out.sort(key=lambda r: (-r['veces'], r['name'].lower()))
+    return out
+
+
+def _alexa_pl_json(conn, r, numero=None):
+    portada = conn.execute('SELECT al.cover_path FROM playlist_tracks pt JOIN tracks t ON t.id = pt.track_id '
+                           'JOIN albums al ON al.id = t.album_id WHERE pt.playlist_id = ? AND al.cover_path IS NOT NULL '
+                           'ORDER BY pt.position LIMIT 1', (r['id'],)).fetchone()
+    d = {'id': r['id'], 'name': r['name'], 'track_count': r['n'], 'origen': r['origen'],
+         'portada': cover_url_filter(portada['cover_path']) if portada else None}
+    if numero is not None:
+        d['numero'] = numero
+    return d
+
+
+@app.route('/api/v1/alexa/playlists')
+@api_login_required
+def api_v1_alexa_playlists():
+    """Listado numerado para que Alexa lo lea (?desde=0&n=6), de la más escuchada a la menos."""
+    desde = max(request.args.get('desde', 0, type=int), 0)
+    n = min(max(request.args.get('n', 6, type=int), 1), 20)
+    conn = get_db_connection()
+    try:
+        todas = _alexa_pl_disponibles(conn, g.api_user['id'])
+        return jsonify({'total': len(todas), 'desde': desde,
+                        'playlists': [_alexa_pl_json(conn, r, desde + i + 1) for i, r in enumerate(todas[desde:desde + n])]})
+    finally:
+        conn.close()
+
+
+@app.route('/api/v1/alexa/playlists/buscar', methods=['POST'])
+@api_login_required
+def api_v1_alexa_playlists_buscar():
+    """{consulta} → {resultado: una|varias|ninguna, aleatorio, playlist | opciones, total}."""
+    consulta = str((request.get_json(silent=True) or {}).get('consulta') or '')[:200]
+    palabras = _alexa_pl_tokens(consulta)
+    aleatorio = any(w in _ALEXA_PL_ALEATORIO for w in palabras)
+    palabras = [w for w in palabras if w not in _ALEXA_PL_ALEATORIO and w not in ('orden', 'ordenada')]
+    conn = get_db_connection()
+    try:
+        todas = _alexa_pl_disponibles(conn, g.api_user['id'])
+        claves = [w for w in palabras if w not in _ALEXA_PL_VACIAS]
+        if not claves:
+            return jsonify({'resultado': 'ninguna', 'aleatorio': aleatorio, 'total': len(todas), 'consulta': consulta})
+        puntajes = sorted(((_alexa_pl_puntaje(palabras, r['name']), r) for r in todas),
+                          key=lambda x: (-x[0], -x[1]['veces']))
+        buenos = [(p, r) for p, r in puntajes if p >= 0.5]
+        app.logger.info('[alexa] playlist %r → %s', consulta, [(r['name'], p) for p, r in puntajes[:4]])
+        if buenos and (len(buenos) == 1 or (buenos[0][0] >= 0.75 and buenos[1][0] <= buenos[0][0] - 0.15)):
+            return jsonify({'resultado': 'una', 'aleatorio': aleatorio, 'total': len(todas),
+                            'playlist': _alexa_pl_json(conn, buenos[0][1])})
+        if buenos:
+            return jsonify({'resultado': 'varias', 'aleatorio': aleatorio, 'total': len(todas),
+                            'opciones': [_alexa_pl_json(conn, r, i + 1) for i, (_, r) in enumerate(buenos[:6])]})
+        return jsonify({'resultado': 'ninguna', 'aleatorio': aleatorio, 'total': len(todas), 'consulta': consulta})
+    finally:
+        conn.close()
+
+
+@app.route('/api/v1/alexa/playlists/<int:playlist_id>/pistas')
+@api_login_required
+def api_v1_alexa_playlist_pistas(playlist_id):
+    """Ids en orden de reproducción (?z=semilla: aleatorio reproducible, así la Lambda rehace la misma cola en
+    cada evento sin guardarla) y la primera pista completa. ?iniciar=1 cuenta la reproducción."""
+    import random as _random
+    z = request.args.get('z', 0, type=int)
+    conn = get_db_connection()
+    try:
+        pl, rol = _playlist_acceso(conn, playlist_id, g.api_user['id'])
+        if not pl:
+            return jsonify({'error': 'not_found'}), 404
+        ids = [r['track_id'] for r in conn.execute(
+            'SELECT track_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY position', (playlist_id,)).fetchall()]
+        if z:
+            _random.Random(z).shuffle(ids)
+        primera = None
+        if ids:
+            t = conn.execute(
+                'SELECT t.id, t.title, CASE WHEN LENGTH(TRIM(t.artist)) > 0 THEN TRIM(t.artist) ELSE ar.name END AS artist_name, '
+                'a.name AS album_name, a.cover_path FROM tracks t LEFT JOIN albums a ON t.album_id = a.id '
+                'LEFT JOIN artists ar ON a.artist_id = ar.id WHERE t.id = ?', (ids[0],)).fetchone()
+            if t:
+                primera = {'id': t['id'], 'title': t['title'], 'artist_name': t['artist_name'],
+                           'album_name': t['album_name'], 'cover_url': cover_url_filter(t['cover_path'])}
+        if request.args.get('iniciar') in ('1', 'true'):
+            if rol == 'dueno':
+                conn.execute("UPDATE playlists SET play_count = play_count + 1, last_played_at = datetime('now') WHERE id = ?",
+                             (playlist_id,))
+            else:
+                conn.execute('INSERT INTO playlist_escuchas (playlist_id, usuario_id, creada_at) VALUES (?, ?, ?)',
+                             (playlist_id, g.api_user['id'], _utcnow_iso()))
+            conn.commit()
+        return jsonify({'id': pl['id'], 'name': pl['name'], 'ids': ids, 'primera': primera})
+    finally:
+        conn.close()
 
 @app.route('/api/v1/albums')
 @api_login_required

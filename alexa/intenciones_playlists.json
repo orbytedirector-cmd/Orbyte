@@ -1,0 +1,69 @@
+[
+  {
+    "name": "PlayPlaylistIntent",
+    "slots": [{"name": "Consulta", "type": "AMAZON.SearchQuery"}],
+    "samples": [
+      "reproduce la playlist {Consulta}",
+      "reproduce mi playlist {Consulta}",
+      "pon la playlist {Consulta}",
+      "pon mi playlist {Consulta}",
+      "toca la playlist {Consulta}",
+      "quiero escuchar la playlist {Consulta}",
+      "la playlist {Consulta}",
+      "playlist {Consulta}",
+      "mi playlist {Consulta}",
+      "reproduce la lista {Consulta}",
+      "pon la lista {Consulta}",
+      "pon mi lista {Consulta}",
+      "reproduce la lista de reproducción {Consulta}",
+      "reproduce en aleatorio la playlist {Consulta}",
+      "pon en aleatorio la playlist {Consulta}"
+    ]
+  },
+  {
+    "name": "ListPlaylistsIntent",
+    "slots": [],
+    "samples": [
+      "mis playlists",
+      "mis listas",
+      "qué playlists tengo",
+      "cuáles son mis playlists",
+      "dime mis playlists",
+      "lista mis playlists",
+      "muéstrame mis playlists",
+      "qué listas tengo",
+      "lee mis playlists"
+    ]
+  },
+  {
+    "name": "ChoosePlaylistIntent",
+    "slots": [{"name": "Numero", "type": "AMAZON.NUMBER"}],
+    "samples": [
+      "{Numero}",
+      "la {Numero}",
+      "el {Numero}",
+      "la número {Numero}",
+      "el número {Numero}",
+      "número {Numero}",
+      "opción {Numero}",
+      "la opción {Numero}",
+      "pon la {Numero}",
+      "reproduce la {Numero}",
+      "la playlist número {Numero}"
+    ]
+  },
+  {
+    "name": "MorePlaylistsIntent",
+    "slots": [],
+    "samples": [
+      "más",
+      "dame más",
+      "más playlists",
+      "las siguientes",
+      "las demás",
+      "otras",
+      "muéstrame más",
+      "sigue"
+    ]
+  }
+]
