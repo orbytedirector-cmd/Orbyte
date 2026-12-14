@@ -1,7 +1,12 @@
 [
   {
     "name": "PlayPlaylistIntent",
-    "slots": [{"name": "Consulta", "type": "AMAZON.SearchQuery"}],
+    "slots": [
+      {
+        "name": "Consulta",
+        "type": "AMAZON.SearchQuery"
+      }
+    ],
     "samples": [
       "reproduce la playlist {Consulta}",
       "reproduce mi playlist {Consulta}",
@@ -37,7 +42,12 @@
   },
   {
     "name": "ChoosePlaylistIntent",
-    "slots": [{"name": "Numero", "type": "AMAZON.NUMBER"}],
+    "slots": [
+      {
+        "name": "Numero",
+        "type": "AMAZON.NUMBER"
+      }
+    ],
     "samples": [
       "{Numero}",
       "la {Numero}",
@@ -62,8 +72,7 @@
       "las siguientes",
       "las demás",
       "otras",
-      "muéstrame más",
-      "sigue"
+      "muéstrame más"
     ]
   }
 ]
