@@ -31,7 +31,7 @@ Para activarlo, además de actualizar la Lambda:
 
 1. Consola de Alexa (developer.amazon.com/alexa/console/ask) → la skill → **Build** → **Interaction Model** →
    **JSON Editor**.
-2. Agregar los cuatro objetos de `intenciones_playlists.json` dentro de `"intents": [ … ]` (sin borrar los que ya hay).
+2. Reemplazar todo por `modelo_interaccion.json` (modelo completo, ya incluye las intenciones de `intenciones_playlists.json`).
 3. **Save** → **Build skill**.
 
 La cuenta de Orbyte que usa la clave se cambia sin tocar AWS: `./clave_alexa.sh cuenta` (Enter = el administrador).
