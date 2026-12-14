@@ -84,12 +84,24 @@ def _cli():
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     migrar(conn)
-    if accion == 'generar':
-        email = input('Correo de la cuenta de Orbyte que usará Alexa: ').strip().lower()
+    if accion in ('generar', 'cuenta'):
+        # 14-12-2026: Enter = la cuenta del administrador (la que tiene todas las playlists).
+        admin = conn.execute('SELECT email FROM users WHERE is_admin=1 AND is_approved=1 ORDER BY id LIMIT 1').fetchone()
+        defecto = (admin['email'] if admin else '').lower()
+        email = input(f'Correo de la cuenta de Orbyte que usará Alexa [{defecto}]: ').strip().lower() or defecto
         u = conn.execute('SELECT id, email, is_approved FROM users WHERE lower(email)=?', (email,)).fetchone()
         if not u or not u['is_approved']:
             print('No encontré una cuenta aprobada con ese correo.')
             return 1
+    if accion == 'cuenta':
+        # Cambia la cuenta de la clave activa sin generar otra: no hay que tocar nada en AWS.
+        n = conn.execute("UPDATE integracion_claves SET user_id=? WHERE tipo='alexa' AND revocada_at IS NULL",
+                         (u['id'],)).rowcount
+        conn.commit()
+        print(f"Listo: Alexa usa ahora la cuenta {u['email']}." if n else
+              'No hay una clave de Alexa activa. Genera una con: ./clave_alexa.sh generar')
+        return 0 if n else 1
+    if accion == 'generar':
         previa = conn.execute("SELECT 1 FROM integracion_claves WHERE tipo='alexa' AND revocada_at IS NULL").fetchone()
         clave = generar(conn, u['id'])
         print()
@@ -114,7 +126,7 @@ def _cli():
         print(f"Creada: {r['creada_at']} UTC · Último uso de Alexa: {(r['ultimo_uso_at'] or 'todavía no') }"
               f"{' UTC' if r['ultimo_uso_at'] else ''}")
         return 0
-    print('Uso: ./clave_alexa.sh generar | revocar | estado')
+    print('Uso: ./clave_alexa.sh generar | cuenta | revocar | estado')
     return 2
 
 
