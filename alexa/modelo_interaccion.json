@@ -1,7 +1,7 @@
 {
     "interactionModel": {
         "languageModel": {
-            "invocationName": "orbitron",
+            "invocationName": "mi app de música",
             "intents": [
                 {
                     "name": "AMAZON.CancelIntent",
@@ -40,42 +40,138 @@
                     "samples": []
                 },
                 {
+                    "name": "AMAZON.StartOverIntent",
+                    "samples": []
+                },
+                {
+                    "name": "AMAZON.ShuffleOnIntent",
+                    "samples": []
+                },
+                {
+                    "name": "AMAZON.ShuffleOffIntent",
+                    "samples": []
+                },
+                {
+                    "name": "AMAZON.LoopOnIntent",
+                    "samples": []
+                },
+                {
+                    "name": "AMAZON.LoopOffIntent",
+                    "samples": []
+                },
+                {
+                    "name": "AMAZON.RepeatIntent",
+                    "samples": []
+                },
+                {
+                    "name": "AMAZON.YesIntent",
+                    "samples": []
+                },
+                {
+                    "name": "AMAZON.NoIntent",
+                    "samples": []
+                },
+                {
+                    "name": "MenuIntent",
+                    "samples": [
+                        "menú",
+                        "el menú",
+                        "menú principal",
+                        "volver al menú",
+                        "vuelve al menú",
+                        "ir al menú",
+                        "llévame al menú",
+                        "inicio",
+                        "volver al inicio",
+                        "opciones",
+                        "las opciones",
+                        "qué puedo hacer",
+                        "qué opciones hay"
+                    ]
+                },
+                {
+                    "name": "OrbitronIntent",
+                    "samples": [
+                        "arma una playlist de {Pedido}",
+                        "arma una playlist con {Pedido}",
+                        "arma una playlist para {Pedido}",
+                        "ármame una playlist de {Pedido}",
+                        "ármame una playlist con {Pedido}",
+                        "ármame una playlist para {Pedido}",
+                        "crea una playlist de {Pedido}",
+                        "crea una playlist con {Pedido}",
+                        "crea una playlist para {Pedido}",
+                        "créame una playlist de {Pedido}",
+                        "créame una playlist con {Pedido}",
+                        "créame una playlist para {Pedido}",
+                        "hazme una playlist de {Pedido}",
+                        "hazme una playlist con {Pedido}",
+                        "hazme una playlist para {Pedido}",
+                        "haz una playlist de {Pedido}",
+                        "haz una playlist con {Pedido}",
+                        "haz una playlist para {Pedido}",
+                        "genera una playlist de {Pedido}",
+                        "genera una playlist con {Pedido}",
+                        "genera una playlist para {Pedido}",
+                        "prepara una playlist de {Pedido}",
+                        "prepara una playlist con {Pedido}",
+                        "prepara una playlist para {Pedido}",
+                        "arma una lista de {Pedido}",
+                        "crea una lista de {Pedido}",
+                        "arma una mezcla de {Pedido}",
+                        "orbitron {Pedido}",
+                        "pídele a orbitron {Pedido}",
+                        "dile a orbitron {Pedido}",
+                        "que orbitron arme {Pedido}",
+                        "quiero que orbitron arme {Pedido}",
+                        "orbitron",
+                        "arma una playlist",
+                        "crea una playlist",
+                        "usar orbitron",
+                        "playlist con inteligencia artificial"
+                    ],
+                    "slots": [
+                        {
+                            "name": "Pedido",
+                            "type": "AMAZON.SearchQuery"
+                        }
+                    ]
+                },
+                {
                     "name": "PlayMusicIntent",
+                    "samples": [
+                        "reproduce {SearchQuery}",
+                        "reproducí {SearchQuery}",
+                        "pon {SearchQuery}",
+                        "ponme {SearchQuery}",
+                        "pone {SearchQuery}",
+                        "coloca {SearchQuery}",
+                        "toca {SearchQuery}",
+                        "busca {SearchQuery}",
+                        "dale play a {SearchQuery}",
+                        "quiero escuchar {SearchQuery}",
+                        "quiero oír {SearchQuery}",
+                        "escuchemos {SearchQuery}",
+                        "algo de {SearchQuery}",
+                        "música de {SearchQuery}",
+                        "canciones de {SearchQuery}"
+                    ],
                     "slots": [
                         {
                             "name": "SearchQuery",
                             "type": "AMAZON.SearchQuery"
                         }
-                    ],
-                    "samples": [
-                        "reproduce {SearchQuery}",
-                        "reproduci {SearchQuery}",
-                        "pone {SearchQuery}",
-                        "coloca {SearchQuery}",
-                        "pon {SearchQuery}",
-                        "dale play a {SearchQuery}",
-                        "quiero escuchar {SearchQuery}",
-                        "escuchemos {SearchQuery}",
-                        "algo de {SearchQuery}",
-                        "pedile a orbitron {SearchQuery}",
-                        "pidele a orbitron {SearchQuery}",
-                        "orbitron {SearchQuery}",
-                        "busca {SearchQuery}"
                     ]
                 },
                 {
                     "name": "PlayPlaylistIntent",
-                    "slots": [
-                        {
-                            "name": "Consulta",
-                            "type": "AMAZON.SearchQuery"
-                        }
-                    ],
                     "samples": [
                         "reproduce la playlist {Consulta}",
                         "reproduce mi playlist {Consulta}",
+                        "reproduce playlist {Consulta}",
                         "pon la playlist {Consulta}",
                         "pon mi playlist {Consulta}",
+                        "pon playlist {Consulta}",
                         "toca la playlist {Consulta}",
                         "quiero escuchar la playlist {Consulta}",
                         "la playlist {Consulta}",
@@ -84,11 +180,8 @@
                         "reproduce la lista {Consulta}",
                         "pon la lista {Consulta}",
                         "pon mi lista {Consulta}",
-                        "reproduce la lista de reproducción {Consulta}",
                         "reproduce en aleatorio la playlist {Consulta}",
                         "pon en aleatorio la playlist {Consulta}",
-                        "reproduce playlist {Consulta}",
-                        "pon playlist {Consulta}",
                         "reproduce de forma aleatoria la playlist {Consulta}",
                         "reproduce de forma aleatoria playlist {Consulta}",
                         "reproduce en aleatorio playlist {Consulta}",
@@ -99,11 +192,16 @@
                         "pon random la playlist {Consulta}",
                         "reproduce random la playlist {Consulta}",
                         "mezcla la playlist {Consulta}"
+                    ],
+                    "slots": [
+                        {
+                            "name": "Consulta",
+                            "type": "AMAZON.SearchQuery"
+                        }
                     ]
                 },
                 {
                     "name": "ListPlaylistsIntent",
-                    "slots": [],
                     "samples": [
                         "mis playlists",
                         "mis listas",
@@ -113,17 +211,13 @@
                         "lista mis playlists",
                         "muéstrame mis playlists",
                         "qué listas tengo",
-                        "lee mis playlists"
+                        "lee mis playlists",
+                        "tus playlists",
+                        "las playlists"
                     ]
                 },
                 {
                     "name": "ChoosePlaylistIntent",
-                    "slots": [
-                        {
-                            "name": "Numero",
-                            "type": "AMAZON.NUMBER"
-                        }
-                    ],
                     "samples": [
                         "{Numero}",
                         "la {Numero}",
@@ -136,11 +230,16 @@
                         "pon la {Numero}",
                         "reproduce la {Numero}",
                         "la playlist número {Numero}"
+                    ],
+                    "slots": [
+                        {
+                            "name": "Numero",
+                            "type": "AMAZON.NUMBER"
+                        }
                     ]
                 },
                 {
                     "name": "MorePlaylistsIntent",
-                    "slots": [],
                     "samples": [
                         "más",
                         "dame más",
@@ -149,6 +248,80 @@
                         "las demás",
                         "otras",
                         "muéstrame más"
+                    ]
+                },
+                {
+                    "name": "MasDeIntent",
+                    "samples": [
+                        "más de este artista",
+                        "más de esto",
+                        "más de lo mismo",
+                        "más canciones de este artista",
+                        "más de este grupo",
+                        "más de esta banda",
+                        "quiero más de este artista",
+                        "pon más de este artista",
+                        "más de {Artista}",
+                        "más canciones de {Artista}",
+                        "pon más de {Artista}",
+                        "quiero más de {Artista}"
+                    ],
+                    "slots": [
+                        {
+                            "name": "Artista",
+                            "type": "AMAZON.SearchQuery"
+                        }
+                    ]
+                },
+                {
+                    "name": "RepeatSongIntent",
+                    "samples": [
+                        "repite esta canción",
+                        "repetir esta canción",
+                        "pon esta canción en repetición",
+                        "repite la canción",
+                        "esta canción en bucle",
+                        "repítela",
+                        "repite este tema",
+                        "repetir canción"
+                    ]
+                },
+                {
+                    "name": "InfinitoOnIntent",
+                    "samples": [
+                        "modo infinito",
+                        "activa el modo infinito",
+                        "pon el modo infinito",
+                        "enciende el modo infinito",
+                        "música sin fin",
+                        "que no pare la música",
+                        "no pares la música",
+                        "sigue con música parecida"
+                    ]
+                },
+                {
+                    "name": "InfinitoOffIntent",
+                    "samples": [
+                        "desactiva el modo infinito",
+                        "quita el modo infinito",
+                        "apaga el modo infinito",
+                        "sin modo infinito",
+                        "sal del modo infinito"
+                    ]
+                },
+                {
+                    "name": "NowPlayingIntent",
+                    "samples": [
+                        "qué está sonando",
+                        "qué suena",
+                        "qué canción es esta",
+                        "qué canción es",
+                        "quién canta",
+                        "quién canta esto",
+                        "cómo se llama esta canción",
+                        "qué disco es",
+                        "qué estoy escuchando",
+                        "qué tema es"
                     ]
                 }
             ],
