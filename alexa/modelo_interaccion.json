@@ -86,7 +86,19 @@
                         "pon mi lista {Consulta}",
                         "reproduce la lista de reproducción {Consulta}",
                         "reproduce en aleatorio la playlist {Consulta}",
-                        "pon en aleatorio la playlist {Consulta}"
+                        "pon en aleatorio la playlist {Consulta}",
+                        "reproduce playlist {Consulta}",
+                        "pon playlist {Consulta}",
+                        "reproduce de forma aleatoria la playlist {Consulta}",
+                        "reproduce de forma aleatoria playlist {Consulta}",
+                        "reproduce en aleatorio playlist {Consulta}",
+                        "reproduce aleatoriamente la playlist {Consulta}",
+                        "reproduce en modo aleatorio la playlist {Consulta}",
+                        "pon de forma aleatoria la playlist {Consulta}",
+                        "pon en modo aleatorio la playlist {Consulta}",
+                        "pon random la playlist {Consulta}",
+                        "reproduce random la playlist {Consulta}",
+                        "mezcla la playlist {Consulta}"
                     ]
                 },
                 {

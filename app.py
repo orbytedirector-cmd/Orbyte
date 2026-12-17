@@ -4764,8 +4764,10 @@ def api_v1_alexa_track(track_id):
 
 _ALEXA_PL_VACIAS = {'la', 'el', 'los', 'las', 'lo', 'de', 'del', 'mi', 'mis', 'tu', 'playlist', 'playlists', 'plailist',
                     'pleilist', 'lista', 'listas', 'para', 'con', 'y', 'en', 'a', 'al', 'un', 'una', 'que', 'se', 'llama',
-                    'reproduce', 'reproducir', 'pon', 'poner', 'toca', 'tocar', 'escuchar', 'quiero', 'por', 'favor'}
-_ALEXA_PL_ALEATORIO = {'aleatorio', 'aleatoria', 'random', 'mezclada', 'mezclado', 'desordenada', 'shuffle'}
+                    'reproduce', 'reproducir', 'pon', 'poner', 'toca', 'tocar', 'escuchar', 'quiero', 'por', 'favor',
+                    'forma', 'modo', 'manera', 'orden', 'play', 'list', 'reproduccion'}
+_ALEXA_PL_ALEATORIO = {'aleatorio', 'aleatoria', 'aleatoriamente', 'random', 'mezclada', 'mezclado', 'desordenada',
+                       'desordenado', 'shuffle'}
 _ALEXA_PL_NUMEROS = {'uno': '1', 'dos': '2', 'tres': '3', 'cuatro': '4', 'cinco': '5', 'seis': '6',
                      'siete': '7', 'ocho': '8', 'nueve': '9', 'diez': '10', 'veinte': '20', 'treinta': '30',
                      'cuarenta': '40', 'cincuenta': '50', 'sesenta': '60', 'setenta': '70', 'ochenta': '80',
@@ -4783,7 +4785,8 @@ def _alexa_pl_tokens(texto):
 def _alexa_pl_puntaje(consulta, nombre):
     """0..1: qué tanto la consulta (palabras clave) describe el nombre de la playlist."""
     import difflib
-    q = [w for w in consulta if w not in _ALEXA_PL_VACIAS] or consulta
+    # 16-12-2026: «de forma aleatoria» no es parte del nombre — antes restaba puntaje y la playlist no calzaba.
+    q = [w for w in consulta if w not in _ALEXA_PL_VACIAS and w not in _ALEXA_PL_ALEATORIO] or consulta
     n = [w for w in _alexa_pl_tokens(nombre) if w not in _ALEXA_PL_VACIAS] or _alexa_pl_tokens(nombre)
     if not q or not n:
         return 0.0

@@ -31,6 +31,7 @@ ai_playlist.py mas que a traves del endpoint HTTP publico ya existente.
 import json
 import logging
 import os
+import re
 import time
 import uuid
 import warnings
@@ -624,14 +625,29 @@ def _ids_playlist(playlist_id, semilla):
     hit = _ids_cache.get(clave)
     if hit and time.time() - hit[0] < 1800:
         return hit[1]
-    ids = _orbyte_get(f"/api/v1/alexa/playlists/{playlist_id}/pistas", {"z": semilla}, timeout=(2.0, 3.0)).get("ids", [])
+    try:
+        ids = _orbyte_get(f"/api/v1/alexa/playlists/{playlist_id}/pistas", {"z": semilla}, timeout=(2.0, 3.0)).get("ids", [])
+    except requests.exceptions.RequestException as e:  # 16-12-2026: un segundo intento antes de cortar la cola
+        logger.warning("_ids_playlist %s: reintento tras %s", clave, e)
+        ids = _orbyte_get(f"/api/v1/alexa/playlists/{playlist_id}/pistas", {"z": semilla}, timeout=(3.0, 4.0)).get("ids", [])
     _ids_cache[clave] = (time.time(), ids)
     return ids
 
 
+_RE_PLAYLIST = re.compile(r"\b(playlists?|plailists?|pleilists?|play list)\b")
+_RE_ALEATORIO = re.compile(r"\b(?:(?:de forma|en forma|de manera|en modo|en)\s+)?(?:aleatori[ao]s?|random|mezclad[ao]s?)\b"
+                           r"|\baleatoriamente\b")
+
+
 def _es_pedido_de_playlist(texto):
-    t = (texto or "").lower().strip()
-    return any(t.startswith(p + " ") or t == p for p in _PALABRAS_PLAYLIST) or t in ("mis playlists", "mis listas")
+    """16-12-2026: «reproduce de forma aleatoria playlist mago» se iba a Orbitron porque solo se miraba el
+    comienzo de la frase. Ahora «playlist» en cualquier parte cuenta, y «lista» al comienzo una vez quitado
+    el «de forma aleatoria / en aleatorio / random»."""
+    t = " ".join((texto or "").lower().split())
+    if _RE_PLAYLIST.search(t):
+        return True
+    t = " ".join(_RE_ALEATORIO.sub(" ", t).split())
+    return re.match(r"^(?:(?:la|mi|una|las|mis)\s+)?listas?\b", t) is not None
 
 
 def _hablar_lista(items):
@@ -1001,6 +1017,7 @@ class PlaybackNearlyFinishedHandler(AbstractRequestHandler):
         current_token = handler_input.request_envelope.request.token
         current_id, remaining, history, nonce = parse_token(current_token)
         response_builder = handler_input.response_builder
+        logger.info("PlaybackNearlyFinished: token=%s quedan=%d", current_token, len(remaining))
         if not remaining:
             return response_builder.response  # nada más para encolar, respuesta vacía
         next_id = remaining[0]
