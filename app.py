@@ -1795,7 +1795,10 @@ def _api_presence_touch(user):
 ALEXA_ENDPOINTS = {'api_v1_ai_playlist', 'api_v1_ai_playlist_expand', 'api_v1_ai_playlist_feedback', 'api_v1_me',
                    'api_v1_alexa_stream', 'api_v1_alexa_track',
                    # 14-12-2026: playlists por voz.
-                   'api_v1_alexa_playlists', 'api_v1_alexa_playlists_buscar', 'api_v1_alexa_playlist_pistas'}
+                   'api_v1_alexa_playlists', 'api_v1_alexa_playlists_buscar', 'api_v1_alexa_playlist_pistas',
+                   # 17-12-2026: colas en el servidor, búsqueda directa, más de, modos.
+                   'api_v1_alexa_reproducir', 'api_v1_alexa_cola_pista', 'api_v1_alexa_cola_modo',
+                   'api_v1_alexa_cola_estado'}
 _alexa_aviso_at = [0.0]
 _alexa_uso_at = {}
 
@@ -4920,6 +4923,139 @@ def api_v1_alexa_playlist_pistas(playlist_id):
         return jsonify({'id': pl['id'], 'name': pl['name'], 'ids': ids, 'primera': primera})
     finally:
         conn.close()
+
+# ── Alexa: colas en el servidor (17-12-2026) — ver alexa_colas.py ──────────
+def _alexa_contar_playlist(conn, playlist_id, rol, uid):
+    if rol == 'dueno':
+        conn.execute("UPDATE playlists SET play_count = play_count + 1, last_played_at = datetime('now') WHERE id = ?",
+                     (playlist_id,))
+    else:
+        conn.execute('INSERT INTO playlist_escuchas (playlist_id, usuario_id, creada_at) VALUES (?, ?, ?)',
+                     (playlist_id, uid, _utcnow_iso()))
+    conn.commit()
+
+
+@app.route('/api/v1/alexa/reproducir', methods=['POST'])
+@api_login_required
+def api_v1_alexa_reproducir():
+    """Crea la cola de un pedido y devuelve la primera pista.
+    {fuente: busqueda, consulta} | {fuente: playlist, playlist_id, aleatorio} | {fuente: ids, ids, titulo}
+    | {fuente: mas_de, track_id | artista}."""
+    import alexa_colas as ac
+    d = request.get_json(silent=True) or {}
+    fuente = d.get('fuente')
+    uid = g.api_user['id']
+    conn = get_db_connection()
+    try:
+        if fuente == 'busqueda':
+            consulta = str(d.get('consulta') or '')[:200]
+            texto, _tipo, aleatorio = ac.interpretar(consulta)
+            r = ac.buscar(conn, consulta)
+            app.logger.info('[alexa] búsqueda %r → %s', consulta, r)
+            if not r:
+                return jsonify({'resultado': 'ninguno', 'consulta': texto})
+            if r['tipo'] == 'artista':
+                ids, nombre = ac.ids_artista(conn, artista_id=r['id'], nombre=r['nombre'])
+                out = ac.crear(conn, uid, ids, 'artista', nombre, cover_url_filter, aleatorio=True,
+                               tipo='artista', nombre=nombre, artista=nombre)
+            elif r['tipo'] == 'album':
+                out = ac.crear(conn, uid, ac.ids_album(conn, r['id']), 'album', r['nombre'], cover_url_filter,
+                               aleatorio=aleatorio, tipo='album', nombre=r['nombre'], artista=r['artista'])
+            else:
+                out = ac.crear(conn, uid, [r['id']], 'pista', r['nombre'], cover_url_filter, repetir='no',
+                               tipo='pista', nombre=r['nombre'], artista=r['artista'])
+        elif fuente == 'playlist':
+            pid = int(d.get('playlist_id') or 0)
+            pl, rol = _playlist_acceso(conn, pid, uid)
+            if not pl:
+                return jsonify({'error': 'not_found'}), 404
+            ids = [r['track_id'] for r in conn.execute(
+                'SELECT track_id FROM playlist_tracks WHERE playlist_id = ? ORDER BY position', (pid,)).fetchall()]
+            out = ac.crear(conn, uid, ids, 'playlist', pl['name'], cover_url_filter, aleatorio=bool(d.get('aleatorio')),
+                           tipo='playlist', nombre=pl['name'])
+            if out:
+                _alexa_contar_playlist(conn, pid, rol, uid)
+        elif fuente == 'ids':
+            out = ac.crear(conn, uid, d.get('ids') or [], 'orbitron', str(d.get('titulo') or '')[:120],
+                           cover_url_filter, aleatorio=bool(d.get('aleatorio')), tipo='orbitron')
+        elif fuente == 'mas_de':
+            if d.get('track_id'):
+                aid, nombre = ac.artista_de_pista(conn, int(d['track_id']))
+            else:
+                r = ac.buscar(conn, 'canciones de ' + str(d.get('artista') or '')[:120])
+                aid, nombre = (r['id'], r['nombre']) if r and r['tipo'] == 'artista' else (None, None)
+            if not nombre:
+                return jsonify({'resultado': 'ninguno'})
+            ids, nombre = ac.ids_artista(conn, artista_id=aid, nombre=nombre)
+            if d.get('track_id'):
+                ids = [i for i in ids if i != int(d['track_id'])]
+            out = ac.crear(conn, uid, ids, 'artista', nombre, cover_url_filter, aleatorio=True,
+                           tipo='artista', nombre=nombre, artista=nombre)
+        else:
+            return jsonify({'error': 'fuente'}), 400
+        if not out:
+            return jsonify({'resultado': 'vacio'})
+        out['resultado'] = 'ok'
+        return jsonify(out)
+    finally:
+        conn.close()
+
+
+def _alexa_pos_args(src):
+    i = src.get('i')
+    t = src.get('t')
+    try:
+        i = int(i) if i is not None else None
+        t = int(t) if t is not None else None
+    except (TypeError, ValueError):
+        i = t = None
+    return i, t
+
+
+@app.route('/api/v1/alexa/cola/<int:cola_id>/pista')
+@api_login_required
+def api_v1_alexa_cola_pista(cola_id):
+    """?i=&t=&paso=1|-1|0&auto=1 → la pista que corresponde (o {fin: true})."""
+    import alexa_colas as ac
+    i, t = _alexa_pos_args(request.args)
+    paso = request.args.get('paso', 1, type=int)
+    conn = get_db_connection()
+    try:
+        out = ac.avanzar(conn, g.api_user['id'], cola_id, i, t, max(-1, min(1, paso)),
+                         request.args.get('auto') in ('1', 'true'), cover_url_filter)
+        return (jsonify(out), 404) if out.get('error') else jsonify(out)
+    finally:
+        conn.close()
+
+
+@app.route('/api/v1/alexa/cola/<int:cola_id>/modo', methods=['POST'])
+@api_login_required
+def api_v1_alexa_cola_modo(cola_id):
+    """{i, t, aleatorio?, repetir? (no|cola|una), infinito?} sin cortar la pista actual."""
+    import alexa_colas as ac
+    d = request.get_json(silent=True) or {}
+    i, t = _alexa_pos_args(d)
+    conn = get_db_connection()
+    try:
+        out = ac.cambiar_modo(conn, g.api_user['id'], cola_id, i, t, cover_url_filter,
+                              aleatorio=d.get('aleatorio'), repetir=d.get('repetir'), infinito=d.get('infinito'))
+        return (jsonify(out), 404) if out.get('error') else jsonify(out)
+    finally:
+        conn.close()
+
+
+@app.route('/api/v1/alexa/cola/<int:cola_id>')
+@api_login_required
+def api_v1_alexa_cola_estado(cola_id):
+    import alexa_colas as ac
+    i, t = _alexa_pos_args(request.args)
+    conn = get_db_connection()
+    try:
+        out = ac.estado(conn, g.api_user['id'], cola_id, i, t, cover_url_filter)
+        return (jsonify(out), 404) if out.get('error') else jsonify(out)
+    finally:
+        conn.close()
+
 
 @app.route('/api/v1/albums')
 @api_login_required
