@@ -876,6 +876,10 @@ class ResumeHandler(AbstractRequestHandler):
             track = info.get("track") or {"id": d["t"]}
         except OrbyteError:
             track = {"id": d["t"]}
+        # Token nuevo en cada reanudación: con el mismo, el Echo Show podría dejar en pantalla la portada y el
+        # título de antes (26-12-2026). parse_token ignora «r» y el nonce «s» no cambia.
+        token = json.dumps({**d, "r": uuid.uuid4().hex[:6]}, separators=(",", ":"))
+        logger.info("Continúa: token=%s offset=%s título=%r", token, offset, track.get("title"))
         return rb.add_directive(PlayDirective(
             play_behavior=PlayBehavior.REPLACE_ALL,
             audio_item=AudioItem(stream=Stream(token=token, url=stream_url_for(d["t"]), offset_in_milliseconds=offset),
