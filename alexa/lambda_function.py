@@ -87,22 +87,12 @@ _arranque_en_frio = [True]
 
 # ── Textos ───────────────────────────────────────────────────────────────
 
-MENU_VOZ = (
-    "Hola. Tienes tres opciones. Uno: Orbitron arma una playlist con inteligencia artificial; dime, por ejemplo, "
-    "«arma una playlist de rock para manejar». Dos: buscar un artista, disco o canción; por ejemplo, "
-    "«pon Soda Stereo» o «pon el disco Thriller». Tres: tus playlists; di «mis playlists». ¿Qué quieres escuchar?"
-)
-MENU_CORTO = "Dime «arma una playlist de…», «pon» y un artista, disco o canción, o «mis playlists»."
-AYUDA = (
-    "Para elegir música: «arma una playlist de…» para Orbitron, «pon» y un artista, disco o canción, o "
-    "«mis playlists». Mientras suena puedes decir: siguiente, anterior, pausa, continúa, aleatorio, quita el "
-    "aleatorio, repite, deja de repetir, o volver a empezar. Y pidiéndomelo a mí: «qué está sonando», "
-    "«repite esta canción», «modo infinito», o «más de este artista». «Menú» te trae de vuelta aquí. ¿Qué quieres?"
-)
-PROMPT_ORBITRON = ("Dime qué playlist quieres que arme Orbitron, empezando con «arma una playlist de». "
-                   "Por ejemplo: arma una playlist de rock suave para cocinar.")
-PROMPT_BUSCAR = ("¿Qué artista, disco o canción? Empieza con «pon». Por ejemplo: pon Soda Stereo, "
-                 "pon el disco Signos, o pon la canción Persiana Americana.")
+MENU_VOZ = "¿Qué quieres hacer? Reproducir, IA, Playlists."
+MENU_CORTO = "Di reproducir, IA o playlists."
+AYUDA = ("Di «pon» y un nombre, «arma una playlist de», o «mis playlists». Mientras suena: siguiente, pausa, "
+         "continúa o aleatorio. ¿Qué quieres?")
+PROMPT_ORBITRON = "Di «arma una playlist de» y lo que quieras."
+PROMPT_BUSCAR = "Di «pon» y el nombre."
 SPEAK_SLOW_ERROR = "Orbitron está tardando más de lo normal en armar la lista. Prueba de nuevo en un momento."
 SPEAK_CONNECT_ERROR = "No pude conectarme con Orbyte. Revisa que el servidor esté prendido y prueba de nuevo."
 SPEAK_AUTH_ERROR = "Orbyte no aceptó la clave de Alexa. En el servidor revisa con clave alexa estado."
@@ -330,19 +320,12 @@ def iniciar_reproduccion(handler_input, data, hablar):
 
 
 def _texto_inicio(d):
-    n = d.get("total", 0)
-    al = " en aleatorio" if d.get("aleatorio") else ""
-    tipo, nombre, artista = d.get("tipo"), _x(d.get("nombre")), _x(d.get("artista"))
-    if tipo == "pista":
-        return (f"Reproduciendo {nombre}, de {artista}. Si al terminar quieres más de {artista}, dime: "
-                f"Alexa, pídele a {INVOCACION} más de este artista.")
-    if tipo == "album":
-        return f"Reproduciendo el disco {nombre}, de {artista}{al}."
-    if tipo == "artista":
-        return f"Reproduciendo {nombre}{al}, {n} canciones."
-    if tipo == "playlist":
-        return f"Reproduciendo la playlist {nombre}{al}, {n} canciones."
-    return f"Reproduciendo {n} canciones."
+    nombre, artista = _x(d.get("nombre")), _x(d.get("artista"))
+    if d.get("tipo") in ("pista", "album"):
+        return f"Va {nombre}, de {artista}."
+    if d.get("tipo") in ("artista", "playlist"):
+        return f"Va {nombre}."
+    return "Va."
 
 
 def _cola_y_pos(handler_input):
@@ -411,12 +394,12 @@ def _menu_apl():
             "items": [
                 {"type": "Text", "text": "ORBYTE", "color": "#F5C518", "fontSize": "40dp", "fontWeight": "bold",
                  "textAlign": "center", "letterSpacing": "6dp"},
-                {"type": "Text", "text": "¿Qué quieres escuchar?", "color": "#EFEFEF", "fontSize": "24dp",
+                {"type": "Text", "text": "¿Qué quieres hacer?", "color": "#EFEFEF", "fontSize": "24dp",
                  "textAlign": "center", "paddingBottom": "20dp"},
                 {"type": "Container", "direction": "row", "grow": 1, "items": [
-                    tarjeta("orbitron", "Orbitron", "Playlist con IA\n«arma una playlist de…»"),
-                    tarjeta("buscar", "Buscar", "Artista, disco o canción\n«pon …»"),
-                    tarjeta("playlists", "Mis playlists", "Tus playlists\n«mis playlists»"),
+                    tarjeta("buscar", "Reproducir", "«pon …»"),
+                    tarjeta("orbitron", "IA", "«arma una playlist de…»"),
+                    tarjeta("playlists", "Playlists", "«mis playlists»"),
                 ]},
             ]}},
     }
@@ -467,7 +450,7 @@ def _orbitron(handler_input, pedido):
     if not pedido:
         return handler_input.response_builder.speak(PROMPT_ORBITRON).ask(PROMPT_ORBITRON).response
     plazo = _plazo_pedido(handler_input)
-    buscando = _hilos.submit(_enviar_buscando, handler_input, f"Orbitron está armando {pedido}")
+    buscando = _hilos.submit(_enviar_buscando, handler_input, f"Armando {pedido}")
     try:
         tracks = call_orbyte_playlist(pedido, plazo)
         if not tracks:
@@ -482,7 +465,7 @@ def _orbitron(handler_input, pedido):
         dijo = buscando.result(timeout=0.3)
     except FutureTimeout:
         dijo = False
-    return iniciar_reproduccion(handler_input, data, None if dijo else f"Reproduciendo {_x(pedido)}.")
+    return iniciar_reproduccion(handler_input, data, None if dijo else f"Va {_x(pedido)}.")
 
 
 def _buscar(handler_input, consulta):
@@ -596,9 +579,11 @@ def _ofrecer_listado(handler_input, desde=0, aleatorio=False, intro=""):
         return rb.speak(intro + "No hay más playlists. Di un número para elegir, o «menú».").ask("¿Qué número?").response
     _guardar_opciones(handler_input, items, "lista", desde, total, aleatorio)
     quedan = total - (desde + len(items))
-    cola = " Di el número, o «más» para las siguientes." if quedan > 0 else " Di el número de la que quieres."
-    cabeza = (f"Tienes {total} playlists. " if total != 1 else "Tienes una playlist. ") if desde == 0 else ""
-    rb.speak(f"{intro}{cabeza}{_hablar_lista(items)}.{cola}").ask("¿Qué número?")
+    mas = ", o «más»" if quedan > 0 else ""
+    if device_supports_apl(handler_input):
+        rb.speak(f"{intro}Elige un número{mas}.").ask("¿Qué número?")
+    else:
+        rb.speak(f"{intro}{_hablar_lista(items)}. Di el número{mas}.").ask("¿Qué número?")
     _lista_apl(handler_input, "Tus playlists", items)
     return rb.response
 
@@ -626,7 +611,8 @@ def _manejar_pedido_playlist(handler_input, consulta):
         items = d.get("opciones", [])
         _guardar_opciones(handler_input, items, "varias", 0, len(items), aleatorio)
         rb = handler_input.response_builder
-        rb.speak(f"Encontré {len(items)}: {_hablar_lista(items)}. ¿Cuál?").ask("¿Qué número?")
+        leer = "" if device_supports_apl(handler_input) else f": {_hablar_lista(items)}"
+        rb.speak(f"Encontré {len(items)}{leer}. ¿Cuál?").ask("¿Qué número?")
         _lista_apl(handler_input, "¿Cuál?", items)
         return rb.response
     return _ofrecer_listado(handler_input, 0, aleatorio, intro="No encontré esa playlist. ")
@@ -689,6 +675,17 @@ class MenuTouchHandler(AbstractRequestHandler):
             s["modo"] = "buscar"
             return rb.speak(PROMPT_BUSCAR).ask(PROMPT_BUSCAR).response
         return _ofrecer_listado(handler_input)
+
+
+class BuscarIntentHandler(AbstractRequestHandler):
+    """«reproducir», respuesta al menú."""
+
+    def can_handle(self, handler_input):
+        return is_intent_name("BuscarIntent")(handler_input)
+
+    def handle(self, handler_input):
+        handler_input.attributes_manager.session_attributes["modo"] = "buscar"
+        return handler_input.response_builder.speak(PROMPT_BUSCAR).ask(PROMPT_BUSCAR).response
 
 
 class OrbitronIntentHandler(AbstractRequestHandler):
@@ -757,7 +754,7 @@ class MasDeIntentHandler(AbstractRequestHandler):
             return handler_input.response_builder.speak(_hablar_error(e)).response
         if data.get("resultado") != "ok":
             return handler_input.response_builder.speak("No encontré más canciones de ese artista.").response
-        return iniciar_reproduccion(handler_input, data, f"Más de {_x(data.get('nombre'))}, en aleatorio.")
+        return iniciar_reproduccion(handler_input, data, f"Va más de {_x(data.get('nombre'))}.")
 
 
 # ── Handlers: playlists ────────────────────────────────────────────────────
@@ -794,11 +791,11 @@ class ChoosePlaylistIntentHandler(AbstractRequestHandler):
             return rb.speak("No entendí el número. ¿Cuál?").ask("¿Qué número?").response
         if s.get("modo") == "menu" and numero in (1, 2, 3):        # «uno / dos / tres» en el menú
             if numero == 1:
-                s["modo"] = "orbitron"
-                return rb.speak(PROMPT_ORBITRON).ask(PROMPT_ORBITRON).response
-            if numero == 2:
                 s["modo"] = "buscar"
                 return rb.speak(PROMPT_BUSCAR).ask(PROMPT_BUSCAR).response
+            if numero == 2:
+                s["modo"] = "orbitron"
+                return rb.speak(PROMPT_ORBITRON).ask(PROMPT_ORBITRON).response
             return _ofrecer_listado(handler_input)
         opciones = s.get("pl_opciones") or {}
         aleatorio = bool(s.get("pl_aleatorio"))
@@ -1153,7 +1150,7 @@ for h in (
     LaunchRequestHandler(), MenuIntentHandler(), MenuTouchHandler(), PlaylistTouchHandler(),
     OrbitronIntentHandler(), PlayPlaylistIntentHandler(), ListPlaylistsIntentHandler(), ChoosePlaylistIntentHandler(),
     MorePlaylistsIntentHandler(),          # antes que NextHandler: «siguiente» mientras se lee el listado
-    MasDeIntentHandler(), PlayMusicIntentHandler(), YesIntentHandler(), NoIntentHandler(),
+    MasDeIntentHandler(), BuscarIntentHandler(), PlayMusicIntentHandler(), YesIntentHandler(), NoIntentHandler(),
     PauseHandler(), ResumeHandler(), NextHandler(), PreviousHandler(), StartOverHandler(),
     ShuffleHandler(), LoopHandler(), RepeatSongIntentHandler(), InfinitoIntentHandler(), NowPlayingIntentHandler(),
     PlaybackNearlyFinishedHandler(), PlaybackStoppedHandler(), PlaybackStartedOrFinishedHandler(),
