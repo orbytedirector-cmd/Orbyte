@@ -921,10 +921,10 @@ class StartOverHandler(AbstractRequestHandler):
 
 class ShuffleHandler(AbstractRequestHandler):
     def can_handle(self, handler_input):
-        return _es("AMAZON.ShuffleOnIntent", "AMAZON.ShuffleOffIntent")(handler_input)
+        return _es("AMAZON.ShuffleOnIntent", "AMAZON.ShuffleOffIntent", "AleatorioOnIntent")(handler_input)
 
     def handle(self, handler_input):
-        on = is_intent_name("AMAZON.ShuffleOnIntent")(handler_input)
+        on = not is_intent_name("AMAZON.ShuffleOffIntent")(handler_input)
         return _cambiar_modo(handler_input, "Aleatorio activado." if on else "Aleatorio desactivado; sigo en orden.",
                              aleatorio=on)
 

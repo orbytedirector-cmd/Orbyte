@@ -45,14 +45,7 @@
                 },
                 {
                     "name": "AMAZON.ShuffleOnIntent",
-                    "samples": [
-                        "activa el random",
-                        "active el random",
-                        "pon random",
-                        "modo random",
-                        "activa el aleatorio",
-                        "active el aleatorio"
-                    ]
+                    "samples": []
                 },
                 {
                     "name": "AMAZON.ShuffleOffIntent",
@@ -304,6 +297,17 @@
                         "repítela",
                         "repite este tema",
                         "repetir canción"
+                    ]
+                },
+                {
+                    "name": "AleatorioOnIntent",
+                    "samples": [
+                        "activa el random",
+                        "active el random",
+                        "pon random",
+                        "modo random",
+                        "activa el aleatorio",
+                        "active el aleatorio"
                     ]
                 },
                 {
