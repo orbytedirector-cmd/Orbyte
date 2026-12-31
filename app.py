@@ -4939,8 +4939,9 @@ def _alexa_contar_playlist(conn, playlist_id, rol, uid):
 @api_login_required
 def api_v1_alexa_reproducir():
     """Crea la cola de un pedido y devuelve la primera pista.
-    {fuente: busqueda, consulta} | {fuente: playlist, playlist_id, aleatorio} | {fuente: ids, ids, titulo}
-    | {fuente: mas_de, track_id | artista}."""
+    {fuente: busqueda, consulta} | {fuente: playlist, playlist_id, aleatorio} | {fuente: ids, ids, titulo, artistas}
+    | {fuente: mas_de, track_id | artista} | {fuente: orbitron, consulta}: resuelve sin IA lo que es solo un artista
+    y, si no, devuelve {resultado: ia, consulta} con los nombres corregidos."""
     import alexa_colas as ac
     d = request.get_json(silent=True) or {}
     fuente = d.get('fuente')
@@ -4950,6 +4951,12 @@ def api_v1_alexa_reproducir():
         if fuente == 'busqueda':
             consulta = str(d.get('consulta') or '')[:200]
             texto, _tipo, aleatorio = ac.interpretar(consulta)
+            top = ac.lo_mejor_de(conn, consulta)
+            if top and top[0]:
+                app.logger.info('[alexa] búsqueda %r → lo mejor de %s (%d)', consulta, top[1], len(top[0]))
+                out = ac.crear(conn, uid, top[0], 'artista', top[1], cover_url_filter, aleatorio=aleatorio,
+                               tipo='artista', nombre=f'lo mejor de {top[1]}', artista=top[1])
+                return jsonify({**out, 'resultado': 'ok'})
             r = ac.buscar(conn, consulta)
             app.logger.info('[alexa] búsqueda %r → %s', consulta, r)
             if not r:
@@ -4975,7 +4982,22 @@ def api_v1_alexa_reproducir():
                            tipo='playlist', nombre=pl['name'])
             if out:
                 _alexa_contar_playlist(conn, pid, rol, uid)
+        elif fuente == 'orbitron':
+            consulta = str(d.get('consulta') or '')[:200]
+            top = ac.lo_mejor_de(conn, consulta, suelto=True)
+            if not (top and top[0]):
+                corregida = ac.corregir_artistas(conn, consulta)
+                app.logger.info('[alexa] orbitron %r → IA con %r', consulta, corregida)
+                return jsonify({'resultado': 'ia', 'consulta': corregida})
+            app.logger.info('[alexa] orbitron %r → lo mejor de %s (%d)', consulta, top[1], len(top[0]))
+            out = ac.crear(conn, uid, top[0], 'artista', top[1], cover_url_filter,
+                           aleatorio=ac.interpretar(consulta)[2], tipo='artista', nombre=f'lo mejor de {top[1]}',
+                           artista=top[1])
         elif fuente == 'ids':
+            falta = ac.artista_ausente(conn, str(d.get('titulo') or ''), d.get('artistas'), d.get('ids') or [])
+            if falta:
+                app.logger.info('[alexa] orbitron: %r no está en la biblioteca', falta)
+                return jsonify({'resultado': 'sin_artista', 'artista': falta})
             out = ac.crear(conn, uid, d.get('ids') or [], 'orbitron', str(d.get('titulo') or '')[:120],
                            cover_url_filter, aleatorio=bool(d.get('aleatorio')), tipo='orbitron')
         elif fuente == 'mas_de':

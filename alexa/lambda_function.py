@@ -87,12 +87,12 @@ _arranque_en_frio = [True]
 
 # ── Textos ───────────────────────────────────────────────────────────────
 
-MENU_VOZ = "¿Qué quieres hacer? Reproducir, IA, Playlists."
-MENU_CORTO = "Di reproducir, IA o playlists."
+MENU_VOZ = "¿Qué ponemos?"
+MENU_CORTO = "Di una banda, un disco o una playlist."
 AYUDA = ("Di «pon» y un nombre, «arma una playlist de», o «mis playlists». Mientras suena: siguiente, pausa, "
          "continúa o aleatorio. ¿Qué quieres?")
-PROMPT_ORBITRON = "Di «arma una playlist de» y lo que quieras."
-PROMPT_BUSCAR = "Di «pon» y el nombre."
+PROMPT_ORBITRON = "¿Playlist de qué? Di «playlist de» y lo que quieras."
+PROMPT_BUSCAR = "¿Qué banda, disco o canción?"
 SPEAK_SLOW_ERROR = "Orbitron está tardando más de lo normal en armar la lista. Prueba de nuevo en un momento."
 SPEAK_CONNECT_ERROR = "No pude conectarme con Orbyte. Revisa que el servidor esté prendido y prueba de nuevo."
 SPEAK_AUTH_ERROR = "Orbyte no aceptó la clave de Alexa. En el servidor revisa con clave alexa estado."
@@ -179,11 +179,12 @@ def _post_ai_playlist(raw_query, connect_s, read_s):
     if resp.status_code >= 500:
         raise OrbyteError("servidor", f"HTTP {resp.status_code}")
     resp.raise_for_status()
-    return resp.json().get("tracks", [])
+    d = resp.json()
+    return d.get("tracks") or [], (d.get("entities") or {}).get("artists") or []
 
 
 def call_orbyte_playlist(raw_query, plazo):
-    """POST a /api/v1/ai/playlist (Orbitron), cortando exacto en `plazo`. Devuelve las pistas o OrbyteError."""
+    """POST a /api/v1/ai/playlist (Orbitron), cortando exacto en `plazo`. Devuelve (pistas, artistas que entendió) o OrbyteError."""
     if not ORBYTE_BASE_URL or not ORBYTE_TOKEN:
         raise OrbyteError("clave", "sin configurar")
     inicio = time.monotonic()
@@ -195,10 +196,10 @@ def call_orbyte_playlist(raw_query, plazo):
             raise OrbyteError("lento", "sin tiempo")
         fut = _hilos.submit(_post_ai_playlist, raw_query, min(ORBYTE_CONNECT_TIMEOUT, restante), restante)
         try:
-            tracks = fut.result(timeout=restante)
+            tracks, artistas = fut.result(timeout=restante)
             logger.info("ai/playlist OK en %d ms (intento %d, %d pistas, query=%r)",
                         (time.monotonic() - inicio) * 1000, intento, len(tracks), raw_query)
-            return tracks
+            return tracks, artistas
         except FutureTimeout:
             raise OrbyteError("lento", "plazo agotado")
         except OrbyteError:
@@ -394,7 +395,7 @@ def _menu_apl():
             "items": [
                 {"type": "Text", "text": "ORBYTE", "color": "#F5C518", "fontSize": "40dp", "fontWeight": "bold",
                  "textAlign": "center", "letterSpacing": "6dp"},
-                {"type": "Text", "text": "¿Qué quieres hacer?", "color": "#EFEFEF", "fontSize": "24dp",
+                {"type": "Text", "text": "¿Qué ponemos?", "color": "#EFEFEF", "fontSize": "24dp",
                  "textAlign": "center", "paddingBottom": "20dp"},
                 {"type": "Container", "direction": "row", "grow": 1, "items": [
                     tarjeta("buscar", "Reproducir", "«pon …»"),
@@ -450,15 +451,27 @@ def _orbitron(handler_input, pedido):
     if not pedido:
         return handler_input.response_builder.speak(PROMPT_ORBITRON).ask(PROMPT_ORBITRON).response
     plazo = _plazo_pedido(handler_input)
+    try:            # si es solo un artista («top 5 de Death») lo resuelve la biblioteca, sin IA
+        directo = _api("POST", "/api/v1/alexa/reproducir", {"fuente": "orbitron", "consulta": pedido}, timeout=(1.5, 1.5))
+    except OrbyteError as e:
+        logger.warning("orbitron directo: %s; sigo con la IA", e)
+        directo = {}
+    if directo.get("resultado") == "ok":
+        return iniciar_reproduccion(handler_input, directo, _texto_inicio(directo))
+    pedido = directo.get("consulta") or pedido
     buscando = _hilos.submit(_enviar_buscando, handler_input, f"Armando {pedido}")
     try:
-        tracks = call_orbyte_playlist(pedido, plazo)
+        tracks, artistas = call_orbyte_playlist(pedido, plazo)
         if not tracks:
             return handler_input.response_builder.speak(SPEAK_NO_RESULTS).response
         data = _api("POST", "/api/v1/alexa/reproducir",
-                    {"fuente": "ids", "ids": [t.get("id") for t in tracks], "titulo": pedido}, timeout=(2.0, 2.0))
+                    {"fuente": "ids", "ids": [t.get("id") for t in tracks], "titulo": pedido, "artistas": artistas},
+                    timeout=(2.0, 2.0))
     except OrbyteError as e:
         return handler_input.response_builder.speak(_hablar_error(e)).response
+    if data.get("resultado") == "sin_artista":
+        texto = f"No encontré a {_x(data.get('artista'))} en tu biblioteca. ¿Qué otra cosa pongo?"
+        return handler_input.response_builder.speak(texto).ask(MENU_CORTO).response
     if data.get("resultado") != "ok":
         return handler_input.response_builder.speak(SPEAK_NO_RESULTS).response
     try:
@@ -709,6 +722,25 @@ class PlayMusicIntentHandler(AbstractRequestHandler):
         if not texto:
             return handler_input.response_builder.speak("No te escuché bien. " + MENU_CORTO).ask(MENU_CORTO).response
         return _pedido(handler_input, texto)
+
+
+class BandaIntentHandler(AbstractRequestHandler):
+    """Un nombre con o sin «pon» («Death») y «top 5 de Death». El tipo BANDA del modelo lleva los artistas de la
+    biblioteca (generar_modelo.py) para que el Echo reconozca los nombres en inglés."""
+
+    def can_handle(self, handler_input):
+        return is_intent_name("BandaIntent")(handler_input) or is_intent_name("LoMejorDeIntent")(handler_input)
+
+    def handle(self, handler_input):
+        banda = _slot(handler_input, "Banda")
+        if not banda:
+            return handler_input.response_builder.speak(PROMPT_BUSCAR).ask(MENU_CORTO).response
+        if is_intent_name("LoMejorDeIntent")(handler_input):
+            numero = _slot(handler_input, "Numero")
+            return _buscar(handler_input, f"top {numero} de {banda}" if numero.isdigit() else f"lo mejor de {banda}")
+        if _sesion(handler_input).get("modo") == "orbitron":
+            return _orbitron(handler_input, banda)
+        return _pedido(handler_input, banda)
 
 
 class YesIntentHandler(AbstractRequestHandler):
@@ -1109,7 +1141,7 @@ class FallbackIntentHandler(AbstractRequestHandler):
     def handle(self, handler_input):
         modo = _sesion(handler_input).get("modo")
         texto = {"orbitron": "Empieza con «arma una playlist de». Por ejemplo: arma una playlist de jazz para leer.",
-                 "buscar": "Empieza con «pon». Por ejemplo: pon Cerati, o pon el disco Signos.",
+                 "buscar": "No te entendí. Repite el nombre.",
                  "playlists": "Di el número de la playlist, «más», o «menú»."}.get(modo, "No entendí eso. " + MENU_CORTO)
         return handler_input.response_builder.speak(texto).ask(texto).response
 
@@ -1150,7 +1182,7 @@ for h in (
     LaunchRequestHandler(), MenuIntentHandler(), MenuTouchHandler(), PlaylistTouchHandler(),
     OrbitronIntentHandler(), PlayPlaylistIntentHandler(), ListPlaylistsIntentHandler(), ChoosePlaylistIntentHandler(),
     MorePlaylistsIntentHandler(),          # antes que NextHandler: «siguiente» mientras se lee el listado
-    MasDeIntentHandler(), BuscarIntentHandler(), PlayMusicIntentHandler(), YesIntentHandler(), NoIntentHandler(),
+    MasDeIntentHandler(), BuscarIntentHandler(), BandaIntentHandler(), PlayMusicIntentHandler(), YesIntentHandler(), NoIntentHandler(),
     PauseHandler(), ResumeHandler(), NextHandler(), PreviousHandler(), StartOverHandler(),
     ShuffleHandler(), LoopHandler(), RepeatSongIntentHandler(), InfinitoIntentHandler(), NowPlayingIntentHandler(),
     PlaybackNearlyFinishedHandler(), PlaybackStoppedHandler(), PlaybackStartedOrFinishedHandler(),

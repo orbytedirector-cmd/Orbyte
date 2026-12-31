@@ -142,13 +142,78 @@
                         "arma una playlist",
                         "crea una playlist",
                         "usar orbitron",
-                        "playlist con inteligencia artificial"
+                        "playlist con inteligencia artificial",
+                        "playlist de {Pedido}",
+                        "una playlist de {Pedido}",
+                        "una playlist para {Pedido}",
+                        "playlist para {Pedido}"
                     ],
                     "slots": [
                         {
                             "name": "Pedido",
                             "type": "AMAZON.SearchQuery"
                         }
+                    ]
+                },
+                {
+                    "name": "BandaIntent",
+                    "slots": [
+                        {
+                            "name": "Banda",
+                            "type": "BANDA"
+                        }
+                    ],
+                    "samples": [
+                        "{Banda}",
+                        "pon {Banda}",
+                        "pon a {Banda}",
+                        "ponga {Banda}",
+                        "ponga a {Banda}",
+                        "pon música de {Banda}",
+                        "pon algo de {Banda}",
+                        "reproduce {Banda}",
+                        "reproduce a {Banda}",
+                        "quiero escuchar {Banda}",
+                        "quiero escuchar a {Banda}",
+                        "toca {Banda}",
+                        "la banda {Banda}",
+                        "pon la banda {Banda}"
+                    ]
+                },
+                {
+                    "name": "LoMejorDeIntent",
+                    "slots": [
+                        {
+                            "name": "Banda",
+                            "type": "BANDA"
+                        },
+                        {
+                            "name": "Numero",
+                            "type": "AMAZON.NUMBER"
+                        }
+                    ],
+                    "samples": [
+                        "lo mejor de {Banda}",
+                        "el top {Numero} de {Banda}",
+                        "las {Numero} mejores canciones de {Banda}",
+                        "las mejores canciones de {Banda}",
+                        "los éxitos de {Banda}",
+                        "pon lo mejor de {Banda}",
+                        "pon el top {Numero} de {Banda}",
+                        "pon las {Numero} mejores canciones de {Banda}",
+                        "pon las mejores canciones de {Banda}",
+                        "pon los éxitos de {Banda}",
+                        "ponga lo mejor de {Banda}",
+                        "ponga el top {Numero} de {Banda}",
+                        "ponga las {Numero} mejores canciones de {Banda}",
+                        "ponga las mejores canciones de {Banda}",
+                        "ponga los éxitos de {Banda}",
+                        "reproduce lo mejor de {Banda}",
+                        "reproduce el top {Numero} de {Banda}",
+                        "reproduce las {Numero} mejores canciones de {Banda}",
+                        "reproduce las mejores canciones de {Banda}",
+                        "reproduce los éxitos de {Banda}",
+                        "top {Numero} de {Banda}"
                     ]
                 },
                 {
@@ -358,7 +423,38 @@
                     ]
                 }
             ],
-            "types": []
+            "types": [
+                {
+                    "name": "BANDA",
+                    "values": [
+                        {
+                            "name": {
+                                "value": "Soda Stereo"
+                            }
+                        },
+                        {
+                            "name": {
+                                "value": "Metallica"
+                            }
+                        },
+                        {
+                            "name": {
+                                "value": "Iron Maiden"
+                            }
+                        },
+                        {
+                            "name": {
+                                "value": "Queen"
+                            }
+                        },
+                        {
+                            "name": {
+                                "value": "Los Prisioneros"
+                            }
+                        }
+                    ]
+                }
+            ]
         }
     }
 }

@@ -295,6 +295,21 @@ _ARTISTA = re.compile(r'^(?:(?:las |unas |algunas )?(?:canciones|temas|exitos|hi
                       r'algo|lo mejor|lo ultimo|los discos|los albumes|discos|albumes|grandes exitos)\s+(?:de|del)\s+')
 
 
+_BANDA = re.compile(r'^(?:(?:la|una|el|un) )?(?:banda|grupo|artista|cantante)\s+(?:de\s+|llamad[ao]\s+)?(?=\S)')
+_NUMEROS = {'tres': 3, 'cuatro': 4, 'cinco': 5, 'seis': 6, 'siete': 7, 'ocho': 8, 'nueve': 9, 'diez': 10, 'doce': 12,
+            'quince': 15, 'veinte': 20, 'treinta': 30, 'cuarenta': 40, 'cincuenta': 50}
+_NUM = r'(?:(?P<n>\d{1,2}|' + '|'.join(_NUMEROS) + r')\s+)?'
+_COSAS = r'(?:(?:canciones|temas|exitos|hits|pistas)\s+)?(?:de|del)\s+'
+_TOP = [re.compile(x) for x in (
+    r'^(?:el |un |mi )?top\s+' + _NUM + r'(?:de\s+)?(?:las |los )?(?:mejores\s+)?' + _COSAS,
+    r'^(?:las |los )?' + _NUM + r'(?:mejores|mas populares|mas escuchadas|mas escuchados)\s+' + _COSAS,
+    r'^(?:las |los )?mejores\s+' + _NUM + _COSAS,
+    r'^(?:las |los )?' + _NUM + r'(?:canciones|temas)\s+(?:mas populares|mas escuchad[ao]s|mas conocid[ao]s)\s+(?:de|del)\s+',
+    r'^(?P<n>(?!))?(?:lo mejor|(?:los )?(?:grandes )?(?:exitos|hits))\s+(?:de|del)\s+',
+)]
+TOP_POR_DEFECTO = 25
+
+
 def _plano(s):
     s = unicodedata.normalize('NFKD', s or '').encode('ascii', 'ignore').decode().lower()
     return re.sub(r'[^a-z0-9& ]+', ' ', s)
@@ -307,6 +322,8 @@ def interpretar(consulta):
     t = ' '.join(_ALEATORIO.sub(' ', t).split())
     t = _VERBOS.sub('', t).strip()
     tipo = None
+    if _BANDA.match(t):                             # «la banda death»
+        return _BANDA.sub('', t).strip(), 'artista', aleatorio
     for nombre, rx in (('artista', _ARTISTA), ('pista', _PISTA), ('album', _ALBUM)):
         m = rx.match(t)
         if m:
@@ -317,7 +334,7 @@ def interpretar(consulta):
             else:
                 tipo, t = nombre, resto
             break
-    t = re.sub(r'^(?:el|la|los|las)\s+(?=\S+\s)', '', t) if tipo != 'artista' else t
+    t = re.sub(r'^(?:el|la|los|las)\s+(?=\S+\s)', '', t) if tipo != 'artista' else _BANDA.sub('', t)
     return t.strip(), tipo, aleatorio
 
 
@@ -343,13 +360,70 @@ def _sim(a, b):
     return max(0.6 * cubre_a + 0.4 * cubre_b, entero * 0.95 if entero >= 0.8 else 0.0) * 0.98
 
 
-_cache = {'t': 0, 'artistas': [], 'albumes': []}
+# ── Nombres en inglés mal oídos (30-12-2026) ─────────────────────────────────
+# El Echo en español escribe lo que le suena: «Steelheart» llega como «still heart» y «Death» como «dead». Se comparan
+# los nombres de artista por cómo suenan, sin espacios.
+
+_SONIDO = [(re.compile(a), b) for a, b in (
+    (r'[^a-z0-9]', ''), (r'ph', 'f'), (r'sch|sh', 's'), (r'tch|ch', 'x'), (r'gh', ''), (r'wh', 'w'), (r'^kn', 'n'),
+    (r'^wr', 'r'), (r'ck|c(?=[^eiy]|$)|q', 'k'), (r'c', 's'), (r'x', 'ks'), (r'th', 't'), (r'h', ''),
+    (r'ee|ea|ie|ei|ey|y', 'i'), (r'oo|ou|ow', 'u'), (r'e$', ''), (r'e', 'i'), (r'o', 'u'),
+    (r'v', 'b'), (r'p', 'b'), (r'd', 't'), (r'g', 'k'), (r'j', 'k'), (r'z', 's'), (r'm$', 'n'), (r'(.)\1+', r'\1'),
+)]
+
+
+def _sonido(nombre):
+    """Clave aproximada de cómo suena un nombre: «still heart» = «Steelheart», «dead» = «Death»."""
+    t = norm(nombre)
+    for rx, por in _SONIDO:
+        t = rx.sub(por, t)
+    return t
+
+
+def _sim_sonido(ka, kb):
+    """0..0.97 entre dos claves de _sonido. Si suenan igual, queda a la par de una canción escrita así (gana la banda)."""
+    if len(ka) < 3 or len(kb) < 3:
+        return 0.0
+    if ka == kb:
+        return 0.97
+    if min(len(ka), len(kb)) < 5 or abs(len(ka) - len(kb)) > 3:
+        return 0.0
+    m = difflib.SequenceMatcher(None, ka, kb)
+    if m.real_quick_ratio() < 0.8 or m.quick_ratio() < 0.8:
+        return 0.0
+    r = m.ratio()
+    return r * 0.92 if r >= 0.8 else 0.0
+
+
+def _mejor_artista(q, artistas):
+    """(puntaje, id, nombre) del artista que mejor calza con q (normalizado), por escritura o por sonido."""
+    kq = _sonido(q)
+    mejor, clave = (0, None, None), None
+    for i, nom, n, k, pistas in artistas:
+        escrito = _sim(q, n)
+        sonido = _sim_sonido(kq, k)
+        if sonido > 0.9 and difflib.SequenceMatcher(None, q, n).ratio() < 0.65:
+            sonido = 0.9                            # suena igual pero se escribe muy distinto: «stop» no es ZZ Top
+        s = max(escrito, sonido)
+        # empate (varios suenan igual): el que más se parece escrito y, después, el que tiene más pistas
+        orden = (round(s, 3), difflib.SequenceMatcher(None, q, n).ratio() if s >= 0.6 else 0, pistas)
+        if clave is None or orden > clave:
+            mejor, clave = (s, i, nom), orden
+    return mejor
+
+
+_cache = {'t': 0, 'artistas': [], 'albumes': [], 'generos': set()}
 
 
 def _catalogo(conn):
     if time.time() - _cache['t'] > 600:
-        _cache['artistas'] = [(r['id'], r['name'], norm(r['name'])) for r in conn.execute(
-            'SELECT ar.id, ar.name FROM artists ar WHERE EXISTS (SELECT 1 FROM albums al WHERE al.artist_id = ar.id)')]
+        _cache['artistas'] = [(r['id'], r['name'], norm(r['name']), _sonido(r['name']), r['pistas']) for r in conn.execute(
+            'SELECT ar.id, ar.name, COUNT(t.id) AS pistas FROM artists ar JOIN albums al ON al.artist_id = ar.id '
+            'LEFT JOIN tracks t ON t.album_id = al.id GROUP BY ar.id')]
+        generos = {r['g'] for r in conn.execute('SELECT DISTINCT genre AS g FROM tracks')}
+        if _existe(conn, 'track_meta'):
+            generos |= {r['g'] for r in conn.execute('SELECT DISTINCT genre_primary AS g FROM track_meta')}
+        _cache['generos'] = {norm(x) for g in generos if g for x in [g] + re.split(r'[/,;]', g)}
         _cache['albumes'] = [(r['id'], r['name'], titulo_base(r['name']), r['artist_id'], norm(r['artist_name'] or ''))
                              for r in conn.execute('SELECT al.id, al.name, al.artist_id, ar.name AS artist_name '
                                                    'FROM albums al LEFT JOIN artists ar ON ar.id = al.artist_id')]
@@ -374,14 +448,21 @@ def buscar(conn, consulta):
     divs = [(norm(a), norm(b)) for a, b in _divisiones(t)]
     opciones = []
 
-    mejor_ar = max(((_sim(q, n), i, nom) for i, nom, n in artistas), default=(0, None, None))
+    mejor_ar = _mejor_artista(q, artistas)
     opciones.append((mejor_ar[0], 'artista', mejor_ar[1], mejor_ar[2], mejor_ar[2]))
+
+    vistos_ar = {}
+
+    def sim_ar(y, art):                             # artista de «X de Y», también por sonido
+        if (y, art) not in vistos_ar:
+            vistos_ar[y, art] = max(_sim(y, art), _sim_sonido(_sonido(y), _sonido(art)))
+        return vistos_ar[y, art]
 
     mejor_al = (0, None, None, None)
     for aid, nom, n, _arid, arn in albumes:
         s = _sim(q, n)
         for x, y in divs:
-            sy = _sim(y, arn)
+            sy = sim_ar(y, arn)
             if sy >= 0.8:
                 s = max(s, 0.65 * _sim(x, n) + 0.35 * sy)
         if s > mejor_al[0] or (s == mejor_al[0] and mejor_al[1] and len(nom) < len(mejor_al[2])):
@@ -404,7 +485,7 @@ def buscar(conn, consulta):
         n = titulo_base(r['title'])
         s = _sim(q, n)
         for x, y in divs:
-            sy = _sim(y, norm(r['art'] or ''))
+            sy = sim_ar(y, norm(r['art'] or ''))
             if sy >= 0.8:
                 s = max(s, 0.65 * _sim(x, n) + 0.35 * sy + 0.02)
         if s > mejor_tr[0]:
@@ -457,6 +538,96 @@ def ids_artista(conn, artista_id=None, nombre=None):
             vistos.add(tb)
             out.append(r['id'])
     return out, nombre
+
+
+def _entero(v):
+    try:
+        return int(v or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def ids_mejores(conn, artista_id, nombre, n=TOP_POR_DEFECTO):
+    """Las n canciones más escuchadas del artista (Last.fm), una versión por título: la de estudio."""
+    if not _existe(conn, 'track_meta'):
+        return ids_artista(conn, artista_id=artista_id, nombre=nombre)[0][:n]
+    join, pref = _preferencia_album(conn)
+    grupos = {}
+    for r in conn.execute(f'''SELECT t.id, t.title, tm.lastfm_playcount AS plays FROM tracks t
+                              JOIN albums a ON a.id = t.album_id {join} LEFT JOIN track_meta tm ON tm.track_id = t.id
+                              WHERE a.artist_id = ? OR TRIM(t.artist) = ? COLLATE NOCASE
+                              ORDER BY {pref}, a.year, a.id''', (artista_id, nombre or '')):
+        tb = titulo_base(r['title'])
+        if tb:
+            g = grupos.setdefault(tb, [r['id'], 0])
+            g[1] = max(g[1], _entero(r['plays']))
+    return [g[0] for g in sorted(grupos.values(), key=lambda g: -g[1])[:n]]
+
+
+def _artista_pedido(conn, texto):
+    """(id, nombre) si `texto` es un artista de la biblioteca (escrito o por sonido) y no un género; si no, None."""
+    artistas, _ = _catalogo(conn)
+    t = _plano(texto).strip()
+    dijo_banda = bool(_BANDA.match(t))
+    q = norm(_BANDA.sub('', t))
+    if not q or (not dijo_banda and q in _cache['generos']):
+        return None
+    s, aid, nombre = _mejor_artista(q, artistas)
+    if not aid or s < 0.8:
+        return None
+    # «amor» no es Amorphis: tiene que parecerse el nombre completo
+    entero = max(difflib.SequenceMatcher(None, q, norm(nombre)).ratio(), _sim_sonido(_sonido(q), _sonido(nombre)))
+    return (aid, nombre) if entero >= 0.72 else None
+
+
+def lo_mejor_de(conn, consulta, suelto=False):
+    """«las 5 mejores canciones de death», «top 10 de…», «lo mejor de…» → (ids, artista). None si no es eso o el
+    artista no está. suelto=True acepta también el nombre solo («una playlist de death»)."""
+    t = ' '.join(_ALEATORIO.sub(' ', ' '.join(_plano(consulta).split())).split())
+    t = _VERBOS.sub('', t).strip()
+    n, resto = None, None
+    for rx in _TOP:
+        m = rx.match(t)
+        if m:
+            n, resto = m.group('n'), t[m.end():].strip()
+            break
+    if resto is None:
+        if not suelto:
+            return None
+        resto = _ARTISTA.sub('', t)
+    ar = _artista_pedido(conn, resto)
+    if not ar:
+        return None
+    n = _NUMEROS.get(n) or _entero(n) or TOP_POR_DEFECTO
+    return ids_mejores(conn, ar[0], ar[1], n), ar[1]
+
+
+def corregir_artistas(conn, consulta):
+    """«dead y still heart» → «Death y Steelheart», solo si todas las partes son artistas de la biblioteca."""
+    partes = [x for x in re.split(r'\s*,\s*|\s+(?:y|e|con)\s+', consulta or '') if x.strip()]
+    if len(partes) < 2:
+        return consulta
+    nombres = [_artista_pedido(conn, x) for x in partes]
+    return ' y '.join(x[1] for x in nombres) if all(nombres) else consulta
+
+
+_PARECIDO = re.compile(r'\b(?:parecid[ao]s?|similar(?:es)?|como|estilo|tipo|influencias?)\b')
+
+
+def artista_ausente(conn, consulta, pedidos, ids):
+    """Nombre pedido si Orbitron entendió artistas y ninguna de las pistas es de ellos (relleno); si no, None."""
+    pedidos = [str(a) for a in (pedidos or []) if a][:10]
+    ids = [i for i in ids if i is not None][:200]
+    if not pedidos or not ids or _PARECIDO.search(_plano(consulta)):
+        return None
+    suenan = {norm(x) for r in conn.execute(
+        f'''SELECT DISTINCT TRIM(t.artist) AS a, ar.name AS b FROM tracks t LEFT JOIN albums al ON al.id = t.album_id
+            LEFT JOIN artists ar ON ar.id = al.artist_id WHERE t.id IN ({",".join("?" * len(ids))})''', ids)
+        for x in (r['a'], r['b']) if x}
+    for a in pedidos:
+        if any(max(_sim(norm(a), x), _sim_sonido(_sonido(a), _sonido(x))) >= 0.75 for x in suenan):
+            return None
+    return pedidos[0]
 
 
 def artista_de_pista(conn, track_id):
