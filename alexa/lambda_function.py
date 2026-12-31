@@ -1,5 +1,5 @@
 """
-Skill de Alexa de Orbyte («Alexa, abre mi app de música») — versión 2, 17-12-2026.
+Skill de Alexa de Orbyte («Alexa, abre orbi») — versión 2, 17-12-2026.
 
 Qué hace:
 - Menú al abrir (voz en Echo Dot; voz + tarjetas tocables en Echo Show): Orbitron (playlist con IA), búsqueda
@@ -59,7 +59,7 @@ logger.setLevel(logging.INFO)
 
 ORBYTE_BASE_URL = os.environ.get("ORBYTE_BASE_URL", "").rstrip("/")
 ORBYTE_TOKEN = os.environ.get("ORBYTE_TOKEN", "")
-INVOCACION = "mi app de música"     # como se le habla a la skill en los consejos hablados
+INVOCACION = "orbi"     # como se le habla a la skill en los consejos hablados
 
 LOGO_ART_URL = f"{ORBYTE_BASE_URL}/static/icon-512.png"
 LOGO_BACKGROUND_URL = f"{ORBYTE_BASE_URL}/static/og-image.png"

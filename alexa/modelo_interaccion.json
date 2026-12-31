@@ -1,7 +1,7 @@
 {
     "interactionModel": {
         "languageModel": {
-            "invocationName": "mi app de música",
+            "invocationName": "orbi",
             "intents": [
                 {
                     "name": "AMAZON.CancelIntent",
