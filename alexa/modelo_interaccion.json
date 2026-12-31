@@ -103,6 +103,9 @@
                         "i. a.",
                         "la i. a.",
                         "inteligencia artificial",
+                        "arme una playlist de {Pedido}",
+                        "arme una playlist con {Pedido}",
+                        "arme una playlist para {Pedido}",
                         "arma una playlist de {Pedido}",
                         "arma una playlist con {Pedido}",
                         "arma una playlist para {Pedido}",
@@ -179,6 +182,8 @@
                 {
                     "name": "PlayPlaylistIntent",
                     "samples": [
+                        "ponga la playlist {Consulta}",
+                        "reproduzca la playlist {Consulta}",
                         "reproduce la playlist {Consulta}",
                         "reproduce mi playlist {Consulta}",
                         "reproduce playlist {Consulta}",
