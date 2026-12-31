@@ -152,6 +152,8 @@
                     "name": "PlayMusicIntent",
                     "samples": [
                         "reproduce {SearchQuery}",
+                        "reproduzca {SearchQuery}",
+                        "ponga {SearchQuery}",
                         "reproducí {SearchQuery}",
                         "pon {SearchQuery}",
                         "ponme {SearchQuery}",
