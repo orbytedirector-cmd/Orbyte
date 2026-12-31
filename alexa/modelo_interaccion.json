@@ -1,7 +1,7 @@
 {
     "interactionModel": {
         "languageModel": {
-            "invocationName": "mi app de música",
+            "invocationName": "orbi",
             "intents": [
                 {
                     "name": "AMAZON.CancelIntent",
@@ -90,8 +90,22 @@
                     ]
                 },
                 {
+                    "name": "BuscarIntent",
+                    "samples": [
+                        "reproducir",
+                        "quiero reproducir",
+                        "buscar"
+                    ]
+                },
+                {
                     "name": "OrbitronIntent",
                     "samples": [
+                        "i. a.",
+                        "la i. a.",
+                        "inteligencia artificial",
+                        "arme una playlist de {Pedido}",
+                        "arme una playlist con {Pedido}",
+                        "arme una playlist para {Pedido}",
                         "arma una playlist de {Pedido}",
                         "arma una playlist con {Pedido}",
                         "arma una playlist para {Pedido}",
@@ -128,7 +142,11 @@
                         "arma una playlist",
                         "crea una playlist",
                         "usar orbitron",
-                        "playlist con inteligencia artificial"
+                        "playlist con inteligencia artificial",
+                        "playlist de {Pedido}",
+                        "una playlist de {Pedido}",
+                        "una playlist para {Pedido}",
+                        "playlist para {Pedido}"
                     ],
                     "slots": [
                         {
@@ -138,9 +156,72 @@
                     ]
                 },
                 {
+                    "name": "BandaIntent",
+                    "slots": [
+                        {
+                            "name": "Banda",
+                            "type": "BANDA"
+                        }
+                    ],
+                    "samples": [
+                        "{Banda}",
+                        "pon {Banda}",
+                        "pon a {Banda}",
+                        "ponga {Banda}",
+                        "ponga a {Banda}",
+                        "pon música de {Banda}",
+                        "pon algo de {Banda}",
+                        "reproduce {Banda}",
+                        "reproduce a {Banda}",
+                        "quiero escuchar {Banda}",
+                        "quiero escuchar a {Banda}",
+                        "toca {Banda}",
+                        "la banda {Banda}",
+                        "pon la banda {Banda}"
+                    ]
+                },
+                {
+                    "name": "LoMejorDeIntent",
+                    "slots": [
+                        {
+                            "name": "Banda",
+                            "type": "BANDA"
+                        },
+                        {
+                            "name": "Numero",
+                            "type": "AMAZON.NUMBER"
+                        }
+                    ],
+                    "samples": [
+                        "lo mejor de {Banda}",
+                        "el top {Numero} de {Banda}",
+                        "las {Numero} mejores canciones de {Banda}",
+                        "las mejores canciones de {Banda}",
+                        "los éxitos de {Banda}",
+                        "pon lo mejor de {Banda}",
+                        "pon el top {Numero} de {Banda}",
+                        "pon las {Numero} mejores canciones de {Banda}",
+                        "pon las mejores canciones de {Banda}",
+                        "pon los éxitos de {Banda}",
+                        "ponga lo mejor de {Banda}",
+                        "ponga el top {Numero} de {Banda}",
+                        "ponga las {Numero} mejores canciones de {Banda}",
+                        "ponga las mejores canciones de {Banda}",
+                        "ponga los éxitos de {Banda}",
+                        "reproduce lo mejor de {Banda}",
+                        "reproduce el top {Numero} de {Banda}",
+                        "reproduce las {Numero} mejores canciones de {Banda}",
+                        "reproduce las mejores canciones de {Banda}",
+                        "reproduce los éxitos de {Banda}",
+                        "top {Numero} de {Banda}"
+                    ]
+                },
+                {
                     "name": "PlayMusicIntent",
                     "samples": [
                         "reproduce {SearchQuery}",
+                        "reproduzca {SearchQuery}",
+                        "ponga {SearchQuery}",
                         "reproducí {SearchQuery}",
                         "pon {SearchQuery}",
                         "ponme {SearchQuery}",
@@ -166,6 +247,8 @@
                 {
                     "name": "PlayPlaylistIntent",
                     "samples": [
+                        "ponga la playlist {Consulta}",
+                        "reproduzca la playlist {Consulta}",
                         "reproduce la playlist {Consulta}",
                         "reproduce mi playlist {Consulta}",
                         "reproduce playlist {Consulta}",
@@ -203,6 +286,8 @@
                 {
                     "name": "ListPlaylistsIntent",
                     "samples": [
+                        "playlists",
+                        "playlist",
                         "mis playlists",
                         "mis listas",
                         "qué playlists tengo",
@@ -287,8 +372,21 @@
                     ]
                 },
                 {
+                    "name": "AleatorioOnIntent",
+                    "samples": [
+                        "activa el random",
+                        "active el random",
+                        "pon random",
+                        "modo random",
+                        "activa el aleatorio",
+                        "active el aleatorio"
+                    ]
+                },
+                {
                     "name": "InfinitoOnIntent",
                     "samples": [
+                        "active el modo infinito",
+                        "activa modo infinito",
                         "modo infinito",
                         "activa el modo infinito",
                         "pon el modo infinito",
@@ -325,7 +423,38 @@
                     ]
                 }
             ],
-            "types": []
+            "types": [
+                {
+                    "name": "BANDA",
+                    "values": [
+                        {
+                            "name": {
+                                "value": "Soda Stereo"
+                            }
+                        },
+                        {
+                            "name": {
+                                "value": "Metallica"
+                            }
+                        },
+                        {
+                            "name": {
+                                "value": "Iron Maiden"
+                            }
+                        },
+                        {
+                            "name": {
+                                "value": "Queen"
+                            }
+                        },
+                        {
+                            "name": {
+                                "value": "Los Prisioneros"
+                            }
+                        }
+                    ]
+                }
+            ]
         }
     }
 }
